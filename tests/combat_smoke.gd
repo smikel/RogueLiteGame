@@ -188,12 +188,13 @@ func _run() -> void:
 	_set_button("light", false)
 	await _ticks(5)
 	_check(_alive_enemies().is_empty() and arena.phase == "WON", "movement, aiming and light attacks defeat both live AIs and win")
-	_check(arena._boon_buttons.size() == 3 and arena._boon_row.visible, "first win makes three genuine boon choices visible")
+	_check(arena._boon_buttons.size() == 6 and arena._boon_row.visible, "first win makes three combat boons and three resource rewards visible")
+	var carried_hp: int = player.hp
 	arena._boon_buttons[1].pressed.emit()
 	await _ticks(5)
 	player = arena.player
 	_check(arena.phase == "FIGHT" and arena.room_index == 2 and _alive_enemies().size() == 3, "Mirror Edge opens the three-warden rematch")
-	_check(arena.active_boon == &"mirror_edge" and player.hp == player.max_hp, "choice and refreshed vitality reach the rematch")
+	_check(arena.active_boon == &"mirror_edge" and player.hp == carried_hp, "choice carries existing vitality into the rematch")
 	_check(player.reflected_bolt_damage(25) == 40, "Mirror Edge raises actual reflected damage from 25 to 40")
 	for foe in _alive_enemies():
 		foe.set_physics_process(false)

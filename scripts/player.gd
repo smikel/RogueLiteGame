@@ -12,6 +12,14 @@ const RUN_SPEED := 8.1
 const GUARD_SPEED := 3.35
 const DODGE_BURST_SPEED := 15.6
 const DODGE_EXIT_SPEED := 7.4
+const DODGE_STAMINA := 12.0
+const LIGHT_STAMINA := 7.0
+const HEAVY_STAMINA := 14.0
+const BLOCK_STAMINA := 8.0
+const PUSH_MAGIC := 22.0
+const BLADE_REST := Vector3(0.42, 1.00, -0.07)
+const FREE_ARM_REST := Vector3(-0.44, 1.06, -0.03)
+const BLADE_BRACE := Vector3(0.36, 1.16, -0.24)
 
 var max_hp: int = 100
 var hp: int = 100
@@ -19,6 +27,7 @@ var dead: bool = false
 var facing: Vector3 = Vector3.FORWARD
 var boon_effects: Dictionary = {}
 var attack_multiplier: float = 1.0
+var resources := preload("res://scripts/resolve.gd").new()
 
 var _figure := Node3D.new()
 var _body := Node3D.new()
@@ -29,8 +38,9 @@ var _feet: Array[MeshInstance3D] = []
 var _thighs: Array[MeshInstance3D] = []
 var _shins: Array[MeshInstance3D] = []
 var _knees: Array[MeshInstance3D] = []
-var _ward: MeshInstance3D
-var _ward_mat: StandardMaterial3D
+var _blade_mat: StandardMaterial3D
+var _blade_guard_blend: float = 0.0
+var _dry_timer: float = 0.0
 var _visor: MeshInstance3D
 var _ribbon := MeshInstance3D.new()
 var _mode: String = "free"
@@ -122,23 +132,21 @@ func _ready() -> void:
 	_piece(_body,_prism(8,0.21,0.31),Vector3(0,1.47,-0.015),Vector3(1,0.39,1),cloth)
 	_visor = _piece(_body,box,Vector3(0,1.50,-0.25),Vector3(0.37,0.075,0.08),light)
 	_body.add_child(_arm)
-	_arm.position = Vector3(0.42,1.00,-0.07)
+	_arm.position = BLADE_REST
 	_arm.name = "BladeArm"
 	_piece(_arm,leg,Vector3(0.03,0.07,0.01),Vector3(0.25,0.25,0.20),cloth)
 	_piece(_arm,box,Vector3(0,0,-0.15),Vector3(0.18,0.18,0.29),dark)
 	_piece(_arm,box,Vector3(0,0,-0.27),Vector3(0.17,0.15,0.14),brass)
 	_body.add_child(_off_arm)
 	_off_arm.name = "FreeArm"
-	_off_arm.position = Vector3(-0.44,1.06,-0.03)
+	_off_arm.position = FREE_ARM_REST
 	_piece(_off_arm,leg,Vector3(0,-0.12,0.0),Vector3(0.24,0.30,0.22),cloth)
 	_piece(_off_arm,box,Vector3(0,-0.24,-0.13),Vector3(0.18,0.15,0.27),dark)
 	_piece(_off_arm,box,Vector3(0,-0.24,-0.24),Vector3(0.18,0.18,0.12),brass)
-	_blade = _piece(_arm,_prism(4,0.02,0.11),Vector3(0,0,-0.89),Vector3(1,1.11,0.66),light)
+	_blade_mat = _mat(Color("#6bffef"), true)
+	_blade = _piece(_arm,_prism(4,0.02,0.11),Vector3(0,0,-0.89),Vector3(1,1.11,0.66),_blade_mat)
+	_blade.name = "EnergyBlade"
 	_blade.rotation.x = -PI/2.0
-	_ward_mat = _mat(Color("#78efff"), true)
-	_ward = _piece(_body,_prism(6,0.43,0.35),Vector3(-0.2,0.88,-0.51),Vector3(1,0.09,1),_ward_mat)
-	_ward.rotation.x = PI/2.0
-	_ward.hide()
 	_figure.add_child(_ribbon)
 	_ribbon.position.y = 0.80
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -206,6 +214,8 @@ func _physics_process(dt: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	var ahead := _camera_forward(camera)
 	var move_dir := _move_direction(camera, move, ahead)
+	resources.tick(dt)
+	_dry_timer = maxf(0.0, _dry_timer - dt)
 	_tick_guard(dt)
 	_buffer_left = maxf(0.0, _buffer_left - dt)
 	_push_cd = maxf(0.0, _push_cd - dt)
@@ -260,9 +270,27 @@ func _physics_process(dt: float) -> void:
 
 
 func _start(action: String, move_dir: Vector3) -> void:
+	# Consume denied inputs too. Regeneration should not unexpectedly execute
+	# an earlier button press after its action was refused.
+	_queued = ""
+	_buffer_left = 0.0
 	if (action == "dodge" and _roll_cd > 0) or (action == "push" and _push_cd > 0):
 		return
-	_queued = ""
+	var paid := true
+	match action:
+		"dodge":
+			paid = resources.spend_stamina(DODGE_STAMINA)
+		"light":
+			paid = resources.spend_stamina(LIGHT_STAMINA)
+		"heavy":
+			paid = resources.spend_stamina(HEAVY_STAMINA)
+		"push":
+			paid = resources.spend_magic(PUSH_MAGIC)
+	if not paid:
+		if _dry_timer <= 0.0:
+			_dry_timer = 0.38
+			feedback.emit("NOT ENOUGH MAGIC" if action == "push" else "NOT ENOUGH STAMINA")
+		return
 	_age = 0
 	_struck = false
 	_mode = action
@@ -364,28 +392,33 @@ func receive_attack(damage: int, source: Vector3, reflectable: bool = false) -> 
 	var direction := source-global_position
 	direction.y = 0
 	var frontal := direction.length_squared() < 0.0001 or facing.dot(direction.normalized()) >= 0.35
+	var guard_broken := false
 	if frontal and _guard_active():
 		if _guard_time > 0.0:
 			_guard_time = 0
 			_flash = 0.20
 			_pose_event = "parry"
 			_pose_left = 0.22
+			resources.restore(4.0, 8.0)
 			feedback.emit("BOLT RETURNED" if reflectable else "PARRY")
 			return "parried"
-		feedback.emit("GUARDED")
-		_flash = 0.08
-		_pose_event = "block"
-		_pose_left = 0.16
-		return "blocked"
+		if resources.spend_stamina(BLOCK_STAMINA):
+			feedback.emit("GUARDED")
+			_flash = 0.12
+			_pose_event = "block"
+			_pose_left = 0.24
+			return "blocked"
+		_guard_latched = false
+		_guard_recovery = maxf(_guard_recovery, PARRY_WHIFF_RECOVERY)
+		guard_broken = true
 	hp = maxi(0, hp - maxi(0, damage))
 	_flash = 0.18
-	_pose_event = "hit"
-	_pose_left = 0.17
-	feedback.emit("HIT  −%d" % damage)
+	_pose_event = "guard_break" if guard_broken else "hit"
+	_pose_left = 0.26 if guard_broken else 0.17
+	feedback.emit(("GUARD BROKEN  −%d" if guard_broken else "HIT  −%d") % damage)
 	if hp == 0:
 		dead = true
 		_ribbon.hide()
-		_ward.hide()
 		_figure.rotate_object_local(Vector3.FORWARD, 1.35)
 		_figure.position.y = 0.17
 		velocity = Vector3.ZERO
@@ -471,12 +504,14 @@ func _visual(dt: float, _speed: float, guarding: bool) -> void:
 	var torso_lean := clampf(walk.x / RUN_SPEED, -1.0, 1.0) * -0.13
 	var windup_twist := 0.0
 	var drive := 0.0
+	_arm.position = BLADE_REST
+	_off_arm.position = FREE_ARM_REST
 	_arm.rotation = Vector3(-0.08,-0.20,0.03)
 	_off_arm.rotation = Vector3(0.16, 0.15, -0.12)
-	_ward.visible = guarding or (_pose_event == "parry" and _pose_left > 0)
-	var quick_guard := _guard_time > 0.0 or (_pose_event == "parry" and _pose_left > 0)
-	_ward_mat.emission_energy_multiplier = 1.95 if quick_guard else 0.56
-	_ward.scale.x = 1.38 if quick_guard or _flash > 0 else 0.84
+	_blade_guard_blend = move_toward(_blade_guard_blend, 1.0 if guarding else 0.0, dt * (21.0 if guarding else 12.0))
+	# Contact glints are strictly sword-local. Blocking never creates a shield.
+	_blade_mat.emission = Color("#6bffef")
+	_blade_mat.emission_energy_multiplier = 1.30
 	_visor.scale.x = 0.48 if _flash > 0 else 0.37
 	match _mode:
 		"dodge":
@@ -522,34 +557,65 @@ func _visual(dt: float, _speed: float, guarding: bool) -> void:
 			_ribbon.visible = _age >= _impact_at and _age <= _impact_at + 0.14
 			_ribbon.scale = Vector3.ONE * lerpf(0.82, 1.0, clampf((_age - _impact_at + 0.04) * 8.0, 0.0, 1.0))
 		_:
-			if guarding:
-				braced = 0.85
-				hip_drop += 0.11
-				_arm.rotation = Vector3(0.48 if quick_guard else 0.31, -0.98, 0.32)
-				_off_arm.rotation = Vector3(0.42, -0.10, -0.33)
-				torso_pitch -= 0.12
-			elif _gait_blend > 0.03:
+			if _gait_blend > 0.03:
 				_arm.rotation.x -= cos(_gait_phase * TAU) * 0.26 * _gait_blend
 				_off_arm.rotation.x += cos(_gait_phase * TAU) * 0.57 * _gait_blend
+			if _blade_guard_blend > 0.0 or (_pose_left > 0.0 and _pose_event in ["parry", "block"]):
+				var brace := _blade_guard_blend
+				if _pose_event in ["parry", "block"]:
+					brace = maxf(brace, smoothstep(0.0, 0.11, _pose_left))
+				braced = 0.85 * brace
+				hip_drop += 0.11 * brace
+				torso_pitch -= 0.12 * brace
+				_pose_sword_defence(brace)
 	var recoil := smoothstep(0.0, 0.16, _pose_left)
 	if _mode != "dodge" and recoil > 0.0:
 		match _pose_event:
 			"parry":
-				torso_pitch += 0.18 * recoil
-				windup_twist -= 0.22 * recoil
-				_arm.rotation.x += 0.37 * recoil
-				_arm.rotation.y -= 0.85 * recoil
-				hip_drop += 0.10 * recoil
+				torso_pitch += 0.12 * recoil
+				windup_twist -= 0.28 * recoil
+				hip_drop += 0.04 * recoil
 			"block":
-				torso_pitch += 0.27 * recoil
-				_arm.rotation.z += 0.24 * recoil
-				hip_drop += 0.08 * recoil
-			"hit":
+				torso_pitch += 0.31 * recoil
+				torso_lean += 0.11 * recoil
+				hip_drop += 0.10 * recoil
+			"guard_break", "hit":
 				torso_pitch += 0.37 * recoil
 				torso_lean += 0.19 * recoil
 				hip_drop += 0.09 * recoil
+				if _mode == "free" and _pose_event == "guard_break":
+					_arm.rotate_object_local(Vector3.RIGHT, -0.67 * recoil)
 	# Tilt the torso around its belt so shoulder weight doesn't lift the shoes.
 	var waist := Vector3.UP * 0.77
 	var posture := Basis.from_euler(Vector3(torso_pitch, windup_twist, torso_lean))
 	_body.transform = Transform3D(posture, waist - posture * waist + Vector3(0, -hip_drop, -drive))
 	_pose_legs(dt, walk, hip_drop, braced, tuck)
+
+func _pose_sword_defence(brace: float) -> void:
+	# Blade crosses the upper body; off palm comes in under the hilt.
+	var blade_dir := Vector3(-0.86, 0.54, -0.23)
+	var hands := BLADE_BRACE
+	var support := 1.0
+	var flash := 0.0
+	if _pose_event == "parry" and _pose_left > 0.0:
+		var phase := 1.0 - _pose_left / 0.22
+		var flick := smoothstep(0.0, 0.19, phase) * (1.0 - smoothstep(0.30, 1.0, phase))
+		# Brush the incoming attack across with a quick rising cut.
+		blade_dir = blade_dir.lerp(Vector3(0.47, 0.91, -0.47), flick)
+		hands += Vector3(0.12, 0.11, -0.15) * flick
+		support *= 1.0 - 0.59 * flick
+		flash = (1.0 - smoothstep(0.06, 0.46, phase)) * 2.8
+	elif _pose_event == "block" and _pose_left > 0.0:
+		var phase := 1.0 - _pose_left / 0.24
+		var weight := 1.0 - smoothstep(0.04, 0.92, phase)
+		# A held block absorbs the blow at the blade, hands and shoulders.
+		blade_dir += Vector3(-0.14, -0.18, 0.47) * weight
+		hands += Vector3(-0.04, -0.10, 0.13) * weight
+		_blade_mat.emission = Color("#ffe09b")
+		flash = (1.0 - smoothstep(0.00, 0.38, phase)) * 1.50
+	_arm.position = BLADE_REST.lerp(hands, brace)
+	var goal := Basis.looking_at(blade_dir.normalized(), Vector3.UP)
+	_arm.quaternion = _arm.quaternion.slerp(goal.get_rotation_quaternion(), brace)
+	_off_arm.position = FREE_ARM_REST.lerp(Vector3(-0.32, 1.13, -0.11), brace * support)
+	_off_arm.rotation = _off_arm.rotation.lerp(Vector3(-0.46, -1.14, 0.79), brace * support)
+	_blade_mat.emission_energy_multiplier = 1.30 + flash

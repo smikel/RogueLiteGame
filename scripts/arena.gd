@@ -6,14 +6,26 @@ const BOONS = preload("res://scripts/boons.gd")
 const COMBAT_AUDIO = preload("res://scripts/combat_audio.gd")
 const CHASE = preload("res://scripts/chase_camera.gd")
 const LEVEL_LAYOUT = preload("res://scripts/level_layout.gd")
+const RESOURCE_REWARDS := [
+	{"id": &"field_mend", "title": "Field Mend · Health", "description": "Restore 45 vitality, up to your maximum."},
+	{"id": &"ether_flask", "title": "Ether Flask · Magic", "description": "Restore 40 magic and raise magic capacity by 20."},
+	{"id": &"iron_breath", "title": "Iron Breath · Stamina", "description": "Restore 35 stamina and raise stamina capacity by 20."},
+]
 const MINT := Color("#6cf4de")
 const AMBER := Color("#ffb662")
 var player: CharacterBody3D
 var phase: String = "FIGHT"
 var room_index: int = 1
 var active_boon: StringName = &""
+var active_reward: StringName = &""
+var _carry: Dictionary = {}
+var _stamina_bar: ProgressBar
+var _magic_bar: ProgressBar
+var _stamina_label: Label
+var _magic_label: Label
+var _layout: Node3D
 var _audio: Node
-var _boon_row: VBoxContainer
+var _boon_row: GridContainer
 var _boon_buttons: Array[Button] = []
 var _fighters: Node3D
 var _active: int = 0
@@ -43,13 +55,36 @@ func _ready() -> void:
 func reset_arena() -> void:
 	room_index = 1
 	active_boon = &""
+	active_reward = &""
+	_carry.clear()
 	_attempt += 1
 	_start_room()
 
 func choose_boon(id: StringName) -> void:
-	if phase != "WON" or room_index != 1 or not BOONS.has(id):
+	if phase != "WON" or room_index != 1 or not is_instance_valid(player):
 		return
-	active_boon = id
+	var valid := BOONS.has(id)
+	for reward in RESOURCE_REWARDS:
+		valid = valid or reward["id"] == id
+	if not valid:
+		return
+	var source: RefCounted = player.get("resources")
+	_carry = {
+		"hp": int(player.get("hp")),
+		"stamina": source.get("stamina"), "stamina_max": source.get("max_stamina"),
+		"magic": source.get("magic"), "magic_max": source.get("max_magic"),
+	}
+	match id:
+		&"field_mend":
+			_carry["hp"] = mini(int(player.get("max_hp")), int(_carry["hp"]) + 45)
+		&"ether_flask":
+			_carry["magic_max"] = float(_carry["magic_max"]) + 20.0
+			_carry["magic"] = float(_carry["magic"]) + 40.0
+		&"iron_breath":
+			_carry["stamina_max"] = float(_carry["stamina_max"]) + 20.0
+			_carry["stamina"] = float(_carry["stamina"]) + 35.0
+	active_reward = id
+	active_boon = id if BOONS.has(id) else &""
 	room_index = 2
 	_start_room()
 
@@ -63,6 +98,7 @@ func _start_room() -> void:
 	_fighters.name = "Fighters"
 	add_child(_fighters)
 	LEVEL_LAYOUT.build(_fighters, room_index)
+	_layout = _fighters.get_node_or_null("LevelLayout") as Node3D
 	phase = "FIGHT"
 	_active = 2 if room_index == 1 else 3
 	_paused = false
@@ -74,6 +110,12 @@ func _start_room() -> void:
 	player.set("boon_effects", BOONS.effects(active_boon))
 	player.position = Vector3(0.0, 0.0, 2.35)
 	_fighters.add_child(player)
+	if not _carry.is_empty():
+		player.set("hp", int(_carry["hp"]))
+		var live_resources: RefCounted = player.get("resources")
+		live_resources.set("max_stamina", float(_carry["stamina_max"]))
+		live_resources.set("max_magic", float(_carry["magic_max"]))
+		live_resources.call("set_totals", float(_carry["stamina"]), float(_carry["magic"]))
 	_camera.call("set_target", player, true)
 	_camera.call("set_active", true)
 	player.connect("died", _on_player_died)
@@ -84,16 +126,17 @@ func _start_room() -> void:
 		_spawn_enemy(Vector3(4.5, 0.0, -3.75), true)
 	else:
 		_spawn_enemy(Vector3(-4.5, 0.0, -2.5), false)
-		_spawn_enemy(Vector3(4.0, 0.0, -1.8), false)
+		_spawn_enemy(Vector3(4.0, 0.0, -1.8), false, "breaker")
 		_spawn_enemy(Vector3(0.0, 0.0, -5.0), true)
 	_end_panel.hide()
 	_show_cue("Read the wind-up. Parry just before impact." if room_index == 1 else "Twin Relays: use the cover to cut off incoming bolts.")
 
-func _spawn_enemy(pos: Vector3, is_ranged: bool) -> void:
+func _spawn_enemy(pos: Vector3, is_ranged: bool, variant: String = "warden") -> void:
 	var enemy := CharacterBody3D.new()
-	enemy.name = "Bolt Warden" if is_ranged else "Blade Warden"
+	enemy.name = "Bolt Warden" if is_ranged else ("Breaker" if variant == "breaker" else "Blade Warden")
 	enemy.set_script(ENEMY_SCRIPT)
 	enemy.set("ranged", is_ranged)
+	enemy.set("variant", variant)
 	enemy.set("player", player)
 	enemy.position = pos
 	_fighters.add_child(enemy)
@@ -131,6 +174,14 @@ func _process(delta: float) -> void:
 	_health.max_value = maximum
 	_health.value = life
 	_health_label.text = "VITALITY   %d / %d" % [life, maximum]
+	var reserves: RefCounted = player.get("resources")
+	if reserves:
+		_stamina_bar.max_value = float(reserves.get("max_stamina"))
+		_stamina_bar.value = float(reserves.get("stamina"))
+		_magic_bar.max_value = float(reserves.get("max_magic"))
+		_magic_bar.value = float(reserves.get("magic"))
+		_stamina_label.text = "STAMINA   %d / %d" % [int(_stamina_bar.value), int(_stamina_bar.max_value)]
+		_magic_label.text = "MAGIC   %d / %d" % [int(_magic_bar.value), int(_magic_bar.max_value)]
 	var title := "EMBER THRESHOLD" if room_index == 1 else "TWIN RELAYS"
 	_wave.text = "%s   ·   %d / 2   ·   %02d LEFT" % [title, room_index, _active]
 	_cue_clock = maxf(0.0, _cue_clock - delta)
@@ -170,7 +221,7 @@ func _on_enemy_died() -> void:
 	_active = maxi(0, _active - 1)
 	if _active == 0 and phase == "FIGHT":
 		if room_index == 1:
-			_finish("WON", "ROOM CLEARED", "Choose a boon for the rematch. Your vitality will be restored.")
+			_finish("WON", "ROOM CLEARED", "Take one reward into Twin Relays. Health, stamina and magic carry over; only Field Mend heals you.")
 		else:
 			_finish("WON", "FORGE MASTERED", "All five wardens defeated. Start a new attempt to try a different boon.")
 	elif phase == "FIGHT":
@@ -213,6 +264,10 @@ func _finish(new_phase: String, heading: String, detail: String) -> void:
 	_end_title.add_theme_color_override("font_color", MINT if new_phase == "WON" else AMBER)
 	_end_body.text = detail
 	_boon_row.visible = new_phase == "WON" and room_index == 1
+	if new_phase == "WON" and is_instance_valid(_layout):
+		var marker := _layout.get_node_or_null("RewardShrine/Awakened" if room_index == 1 else "FinishSeal/Awakened") as Node3D
+		if marker:
+			marker.show()
 	_end_panel.show()
 	if _boon_row.visible:
 		_boon_buttons[0].grab_focus()
@@ -336,6 +391,20 @@ func _style(fill: Color, edge: Color) -> StyleBoxFlat:
 	s.content_margin_bottom = 13
 	return s
 
+func _make_meter(color: Color) -> ProgressBar:
+	var meter := ProgressBar.new()
+	meter.custom_minimum_size = Vector2(205, 7)
+	meter.show_percentage = false
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color("#14213a")
+	back.set_corner_radius_all(3)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = color
+	fill.set_corner_radius_all(3)
+	meter.add_theme_stylebox_override("background", back)
+	meter.add_theme_stylebox_override("fill", fill)
+	return meter
+
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -357,6 +426,14 @@ func _build_hud() -> void:
 	_health.add_theme_stylebox_override("background",_style(Color("#172439"),Color("#45617c")))
 	_health.add_theme_stylebox_override("fill",_style(MINT,MINT))
 	header.add_child(_health)
+	_stamina_label = _label("",12,Color("#c3d989"))
+	header.add_child(_stamina_label)
+	_stamina_bar = _make_meter(Color("#81af5e"))
+	header.add_child(_stamina_bar)
+	_magic_label = _label("",12,Color("#bda3eb"))
+	header.add_child(_magic_label)
+	_magic_bar = _make_meter(Color("#a67de2"))
+	header.add_child(_magic_bar)
 	var footer := PanelContainer.new()
 	screen.add_child(footer)
 	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -402,13 +479,19 @@ func _build_hud() -> void:
 	_end_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_end_body.custom_minimum_size.x = 420
 	body.add_child(_end_body)
-	_boon_row = VBoxContainer.new()
-	_boon_row.add_theme_constant_override("separation", 7)
+	_boon_row = GridContainer.new()
+	_boon_row.columns = 2
+	_boon_row.add_theme_constant_override("h_separation", 10)
+	_boon_row.add_theme_constant_override("v_separation", 10)
 	body.add_child(_boon_row)
-	for choice in BOONS.choices():
+	var rewards: Array = BOONS.choices()
+	rewards.append_array(RESOURCE_REWARDS)
+	for choice: Dictionary in rewards:
 		var option := Button.new()
 		option.text = "%d. %s\n%s" % [_boon_buttons.size() + 1, choice["title"], choice["description"]]
-		option.custom_minimum_size = Vector2(560, 48)
+		option.add_theme_font_size_override("font_size", 14)
+		option.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		option.custom_minimum_size = Vector2(310, 65)
 		option.pressed.connect(choose_boon.bind(choice["id"]))
 		_boon_row.add_child(option)
 		_boon_buttons.append(option)

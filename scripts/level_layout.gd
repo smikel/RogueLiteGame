@@ -7,8 +7,16 @@ const EDGE := Color("#655473")
 const COPPER := Color("#96604f")
 const EMBER := Color("#fa9766")
 const TEAL := Color("#63d0c7")
+const WARM_FLOOR := Color("#634454")
+const COOL_FLOOR := Color("#263b50")
+const COOL_EDGE := Color("#4a6a7f")
+const PALE_TEAL := Color("#a5dfd8")
+const REWARD_ANCHOR := Vector3(0.0, 0.0, -4.85)
+const FINISH_ANCHOR := Vector3(0.0, 0.0, -6.38)
 
-static func build(parent: Node3D, room_index: int) -> void:
+## Reward and finish anchors are stored as layout-local positions on the
+## returned node. Their floor seals remain inert until the arena enables them.
+static func build(parent: Node3D, room_index: int) -> Node3D:
 	var layout := Node3D.new()
 	layout.name = "LevelLayout"
 	parent.add_child(layout)
@@ -21,28 +29,48 @@ static func build(parent: Node3D, room_index: int) -> void:
 	match room_index:
 		1:
 			layout.set_meta("title", "Ember Threshold")
+			layout.set_meta("reward_anchor", REWARD_ANCHOR)
+			var warm := _material(WARM_FLOOR)
+			_entry(layout, 1.76, ink, copper, ember)
+			_shrine(layout, REWARD_ANCHOR, "RewardShrine", warm, copper, ember)
 			# A low split in the approach, not a shield against the ranged tell.
 			var plinth := _obstacle(layout, "EmberPlinth", Vector2(0.15, -0.65),
 				Vector3(1.90, 0.38, 1.10), false)
 			_mesh(plinth, Vector3(0.0, -0.025, 0.0), Vector3(1.90, 0.33, 1.10), ink)
 			_mesh(plinth, Vector3(0.0, 0.145, 0.0), Vector3(1.82, 0.09, 1.04), edge)
 			_mesh(plinth, Vector3(0.0, 0.190, 0.0), Vector3(1.02, 0.01, 0.09), ember)
+			# Warm inlaid arms split at the plinth and converge at the reward seal.
 			for side in [-1.0, 1.0]:
-				var x := 2.30 * float(side)
-				_chevron(layout, Vector2(x, 0.10), ember)
+				var sign_x := float(side)
+				var x := 2.30 * sign_x
+				_floor(layout, Vector2(x, 0.1), Vector2(0.13, 3.55), warm)
+				_chevron(layout, Vector2(x, 0.95), copper)
 				_chevron(layout, Vector2(x, -1.25), copper)
+				_corner(layout, Vector2(x, -3.1), Vector2(-sign_x, 1.0), warm)
 		2:
 			layout.set_meta("title", "Twin Relays")
+			layout.set_meta("finish_anchor", FINISH_ANCHOR)
+			var cool := _material(COOL_FLOOR)
+			var cool_edge := _material(COOL_EDGE)
+			var pulse := _material(PALE_TEAL, 0.16)
+			_entry(layout, 2.46, cool, cool_edge, teal)
+			_shrine(layout, FINISH_ANCHOR, "FinishSeal", cool, cool_edge, pulse)
 			# Staggered off the spawn lines. Run between them or loop behind
 			# either wing to make the bolt caster move before you re-engage.
 			_relay(layout, "WestRelay", Vector2(-4.90, 0.10),
-				Vector3(2.15, 1.18, 1.15), [ink, stone, edge, teal])
+				Vector3(2.15, 1.18, 1.15), [ink, cool, cool_edge, teal])
 			_relay(layout, "EastRelay", Vector2(5.25, 1.20),
 				Vector3(2.20, 1.18, 1.25), [ink, stone, edge, ember])
-			_rail(layout, Vector2(-7.45, 0.10), teal)
-			_rail(layout, Vector2(7.80, 1.20), ember)
-			_chevron(layout, Vector2(-1.4, -1.20), teal)
-			_chevron(layout, Vector2(1.4, -1.20), ember)
+			# Both flanks loop back past the cover; the direct central route
+			# deliberately stays plain, exposed and free of props.
+			for side in [-1.0, 1.0]:
+				var x := 7.6 * float(side)
+				for end in [-1.0, 1.0]:
+					var z := 4.30 * float(end)
+					_corner(layout, Vector2(x, z), Vector2(-float(side), -float(end)), cool_edge)
+				_floor(layout, Vector2(x, 0.0), Vector2(0.10, 5.80), cool)
+				_rail(layout, Vector2(x, 0.0), cool_edge)
+	return layout
 
 
 static func _obstacle(parent: Node3D, label: String, xz: Vector2, size: Vector3,
@@ -67,12 +95,20 @@ static func _obstacle(parent: Node3D, label: String, xz: Vector2, size: Vector3,
 static func _relay(parent: Node3D, label: String, xz: Vector2, size: Vector3,
 		materials: Array[StandardMaterial3D]) -> void:
 	var body := _obstacle(parent, label, xz, size, true)
-	# Inset cap and continuous base: visually solid with no misleading gaps.
+	# Bright breadth and dark feet read as solid cover from either side.
+	# This waist-high silhouette matches the physical box: no false gaps.
+	_floor(parent, xz, Vector2(size.x + 0.32, size.z + 0.32), materials[0])
+	_floor(parent, xz + Vector2(0.0, size.z * 0.5 + 0.19),
+		Vector2(size.x * 0.73, 0.070), materials[2], 0.024)
+	_floor(parent, xz - Vector2(0.0, size.z * 0.5 + 0.19),
+		Vector2(size.x * 0.73, 0.070), materials[2], 0.024)
 	_mesh(body, Vector3(0.0, -0.53, 0.0), Vector3(size.x, 0.12, size.z), materials[0])
 	_mesh(body, Vector3(0.0, -0.015, 0.0),
 		Vector3(size.x - 0.04, 0.93, size.z - 0.04), materials[1])
 	_mesh(body, Vector3(0.0, 0.52, 0.0),
 		Vector3(size.x, 0.14, size.z), materials[2])
+	_mesh(body, Vector3(0.0, 0.591, 0.0),
+		Vector3(size.x * 0.72, 0.016, 0.081), materials[3])
 	for face in [-1.0, 1.0]:
 		var z := (size.z * 0.5) * float(face)
 		_mesh(body, Vector3(0.0, 0.13, z), Vector3(1.34, 0.22, 0.032), materials[0])
@@ -86,15 +122,80 @@ static func _relay(parent: Node3D, label: String, xz: Vector2, size: Vector3,
 static func _chevron(parent: Node3D, xz: Vector2, mat: StandardMaterial3D) -> void:
 	for side in [-1.0, 1.0]:
 		var sign_x := float(side)
-		var arm := _mesh(parent, Vector3(xz.x + 0.12 * sign_x, 0.008, xz.y),
-			Vector3(0.055, 0.012, 0.33), mat)
+		var arm := _floor(parent, Vector2(xz.x + 0.12 * sign_x, xz.y),
+			Vector2(0.055, 0.33), mat, 0.022)
 		arm.rotation.y = sign_x * 0.78
 
 
 static func _rail(parent: Node3D, xz: Vector2, mat: StandardMaterial3D) -> void:
 	for i in range(-1, 2):
-		_mesh(parent, Vector3(xz.x, 0.008, xz.y + float(i) * 0.9),
-			Vector3(0.07, 0.012, 0.46), mat)
+		_floor(parent, Vector2(xz.x, xz.y + float(i) * 0.9),
+			Vector2(0.07, 0.46), mat, 0.022)
+
+
+static func _entry(parent: Node3D, offset: float, ink: StandardMaterial3D,
+		accent: StandardMaterial3D, glow: StandardMaterial3D) -> void:
+	var entry := Node3D.new()
+	entry.name = "EntryThreshold"
+	entry.position.z = 5.88
+	parent.add_child(entry)
+	# An inlaid sill signals the arrival side without blocking the camera boom.
+	_floor(entry, Vector2.ZERO, Vector2(offset * 2.0 + 0.5, 0.58), ink)
+	_floor(entry, Vector2(0.0, -0.27), Vector2(offset * 2.0 + 0.5, 0.065), accent, 0.024)
+	_floor(entry, Vector2(0.0, 0.27), Vector2(offset * 2.0 + 0.5, 0.065), accent, 0.024)
+	for side in [-1.0, 1.0]:
+		var x := offset * float(side)
+		for slat in range(3):
+			_floor(entry, Vector2(x, -0.19 + float(slat) * 0.19),
+				Vector2(0.35, 0.045), glow, 0.026)
+		# Architectural hints outside the boundary, not pass-through scenery.
+		_mesh(entry, Vector3(x, 0.88, 2.05), Vector3(0.46, 1.76, 0.52), ink)
+		_mesh(entry, Vector3(x, 1.76, 2.05), Vector3(0.60, 0.12, 0.66), accent)
+		_mesh(entry, Vector3(x, 1.21, 1.78), Vector3(0.17, 0.48, 0.033), glow)
+
+
+static func _shrine(parent: Node3D, anchor: Vector3, label: String, stone: StandardMaterial3D,
+		edge: StandardMaterial3D, glow: StandardMaterial3D) -> void:
+	var shrine := Node3D.new()
+	shrine.name = label
+	shrine.position = anchor
+	parent.add_child(shrine)
+	# A flat landing seal lets players walk across even when the reward is locked.
+	var plate := _floor(shrine, Vector2.ZERO, Vector2(1.54, 1.54), stone)
+	plate.rotation.y = PI / 4.0
+	var rims := Node3D.new()
+	rims.rotation.y = PI / 4.0
+	shrine.add_child(rims)
+	for sign_axis in [-1.0, 1.0]:
+		var offset := 0.65 * float(sign_axis)
+		_floor(rims, Vector2(offset, 0), Vector2(0.040, 1.34), edge, 0.025)
+		_floor(rims, Vector2(0, offset), Vector2(1.34, 0.040), edge, 0.027)
+	var sigil := _floor(shrine, Vector2.ZERO, Vector2(0.37, 0.37), edge, 0.033)
+	sigil.rotation.y = PI / 4.0
+	var awake := Node3D.new()
+	awake.name = "Awakened"
+	awake.hide()
+	shrine.add_child(awake)
+	var core := _floor(awake, Vector2.ZERO, Vector2(0.33, 0.33), glow, 0.042)
+	core.rotation.y = PI / 4.0
+	for i in range(4):
+		var angle := float(i) * PI / 2.0
+		var spoke := _floor(awake, Vector2(sin(angle), cos(angle)) * 0.43,
+			Vector2(0.090, 0.18), glow, 0.039)
+		spoke.rotation.y = angle
+
+
+static func _floor(parent: Node3D, xz: Vector2, size: Vector2, mat: StandardMaterial3D,
+		height: float = 0.012) -> MeshInstance3D:
+	var pad := _mesh(parent, Vector3(xz.x, height, xz.y), Vector3(size.x, 0.012, size.y), mat)
+	pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return pad
+
+
+static func _corner(parent: Node3D, xz: Vector2, toward: Vector2,
+		mat: StandardMaterial3D) -> void:
+	_floor(parent, xz + Vector2(toward.x * 0.33, 0), Vector2(0.70, 0.070), mat)
+	_floor(parent, xz + Vector2(0, toward.y * 0.33), Vector2(0.070, 0.70), mat, 0.014)
 
 
 static func _material(color: Color, glow: float = 0.0) -> StandardMaterial3D:

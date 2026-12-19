@@ -10,10 +10,17 @@ const MELEE_RANGE := 2.16
 const COMMIT_RANGE := 2.28
 const ARC_DOT := 0.57
 const ROUTE_CLEARANCE := 0.48
+const BREAKER_WINDUP := 1.06
+const BREAKER_SWING_TIME := 0.49
+const BREAKER_CONTACT_AT := 0.17
+const BREAKER_RANGE := 2.05
+const BREAKER_COMMIT_RANGE := 2.44
+const BREAKER_ARC_DOT := 0.70
 
 enum State { HUNT, TELL, RECOVER, STAGGER, SWING }
 
 var ranged := false
+var variant: String = "sweeper"
 var player: CharacterBody3D
 var dead := false
 var hp := 60
@@ -43,6 +50,7 @@ var _route_refresh := 0.0
 var _route_point := Vector2.ZERO
 var _route_goal := Vector2.ZERO
 var _route_direct := true
+var _breaker := false
 
 
 func _ready() -> void:
@@ -57,15 +65,16 @@ func _ready() -> void:
 	hull.shape = capsule
 	hull.position.y = 0.7
 	add_child(hull)
+	_breaker = not ranged and variant == "breaker"
 	phase = fmod(float(get_instance_id() % 997) * 2.39996, TAU)
-	cooldown = 0.40 + 0.67 * absf(sin(phase))
-	hp = 43 if ranged else 56
-	windup = 0.93 if ranged else 0.68
-	hot = Color("#ffbd55") if ranged else Color("#ff784f")
+	cooldown = (0.70 if _breaker else 0.40) + 0.67 * absf(sin(phase))
+	hp = 43 if ranged else (68 if _breaker else 56)
+	windup = 0.93 if ranged else (BREAKER_WINDUP if _breaker else 0.68)
+	hot = Color("#ffbd55") if ranged else (Color("#d49cff") if _breaker else Color("#ff784f"))
 	accent.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	accent.albedo_color = hot
 	var plate := StandardMaterial3D.new()
-	plate.albedo_color = Color("#745b93") if ranged else Color("#7c464d")
+	plate.albedo_color = Color("#745b93") if ranged else (Color("#504962") if _breaker else Color("#7c464d"))
 	plate.roughness = 0.76
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color("#283346")
@@ -77,11 +86,24 @@ func _ready() -> void:
 	for side in [-1, 1]:
 		_legs.append(_box(rig, Vector3(side * 0.18, 0.32, 0), Vector3(0.22, 0.60, 0.26), dark))
 		_box(torso, Vector3(side * 0.36, 1.08, 0), Vector3(0.23, 0.22, 0.31), plate)
+		if _breaker:
+			var pauldron := _box(torso, Vector3(side * 0.42, 1.17, -0.035), Vector3(0.43, 0.24, 0.43), plate)
+			pauldron.rotation.z = -float(side) * 0.30
+			_box(torso, Vector3(side * 0.48, 1.17, 0.23), Vector3(0.21, 0.055, 0.06), accent)
 	torso.add_child(arm)
 	arm.position = Vector3(0.38, 1.04, 0.05)
 	if ranged:
 		_box(arm, Vector3(0, -0.02, 0.28), Vector3(0.22, 0.24, 0.72), dark)
 		_box(arm, Vector3(0, 0.0, 0.63), Vector3(0.16, 0.13, 0.12), accent)
+	elif _breaker:
+		arm.position = Vector3(0.34, 1.05, 0.06)
+		arm.rotation.x = -0.29
+		_box(arm, Vector3(0, -0.015, 0.47), Vector3(0.11, 0.12, 0.96), dark)
+		_box(arm, Vector3(0, 0.01, 0.91), Vector3(0.56, 0.29, 0.36), plate)
+		_box(arm, Vector3(0, 0.012, 1.085), Vector3(0.51, 0.095, 0.025), accent)
+		for side in [-1, 1]:
+			_box(arm, Vector3(side * 0.28, 0.01, 0.91), Vector3(0.034, 0.20, 0.30), accent)
+		slash = _make_overhead_trace()
 	else:
 		_box(arm, Vector3(0, -0.06, 0.18), Vector3(0.19, 0.16, 0.37), dark)
 		_box(arm, Vector3(0, 0.0, 0.38), Vector3(0.32, 0.13, 0.11), plate)
@@ -91,6 +113,12 @@ func _ready() -> void:
 	_configure_glow(_tell_material)
 	if ranged:
 		tell = _box(rig, Vector3(0, 0.055, 0.8), Vector3(0.10, 0.055, 1.05), _tell_material)
+	elif _breaker:
+		tell = _box(rig, Vector3(0, 0.06, 1.33), Vector3(0.21, 0.024, 2.6), _tell_material)
+		for side in [-1.0, 1.0]:
+			var tip := _box(tell, Vector3(float(side) * 0.19, 0.002, 1.18),
+				Vector3(0.12, 0.024, 0.52), _tell_material)
+			tip.rotation.y = -float(side) * 0.70
 	else:
 		tell = _box(rig, Vector3(0, 0.06, 0.95), Vector3(0.15, 0.023, 1.9), _tell_material)
 		_box(tell, Vector3(0, 0, 0.91), Vector3(0.58, 0.024, 0.095), _tell_material)
@@ -117,10 +145,12 @@ func _physics_process(delta: float) -> void:
 			if retreat:
 				motion = _steer_to(global_position - toward * 2.0, delta) * 1.90
 			elif approach:
-				motion = _steer_to(player.global_position, delta) * (2.94 if ranged and not clear_sight else (2.48 if ranged else 4.1))
+				var speed := (2.94 if not clear_sight else 2.48) if ranged else (3.55 if _breaker else 4.1)
+				motion = _steer_to(player.global_position, delta) * speed
 			_face(toward if clear_sight else motion.normalized())
 			_pose_hunt(delta, motion.length())
-			if clear_sight and cooldown <= 0.0 and distance <= (10.0 if ranged else COMMIT_RANGE):
+			var commit_range := 10.0 if ranged else (BREAKER_COMMIT_RANGE if _breaker else COMMIT_RANGE)
+			if clear_sight and cooldown <= 0.0 and distance <= commit_range:
 				state = State.TELL
 				timer = windup
 				if toward != Vector3.ZERO:
@@ -128,8 +158,9 @@ func _physics_process(delta: float) -> void:
 				tell.visible = true
 				motion = Vector3.ZERO
 		State.TELL:
-			# Freeze the melee line in the final 440ms; a sidestep can defeat it.
-			if timer > windup * (0.35 if ranged else 0.67) and toward != Vector3.ZERO:
+			# The raised hammer locks even earlier than a normal sweep.
+			var lock_fraction := 0.35 if ranged else (0.75 if _breaker else 0.67)
+			if timer > windup * lock_fraction and toward != Vector3.ZERO:
 				aim = toward
 			_face(aim)
 			var t := 1.0 - clampf(timer / windup, 0.0, 1.0)
@@ -146,22 +177,28 @@ func _physics_process(delta: float) -> void:
 						timer = 0.18
 				else:
 					state = State.SWING
-					timer = SWING_TIME
+					timer = BREAKER_SWING_TIME if _breaker else SWING_TIME
 					_contact_resolved = false
-					_recover_for = 0.56
+					_recover_for = 1.03 if _breaker else 0.56
 		State.SWING:
-			var elapsed := SWING_TIME - maxf(0.0, timer)
-			if elapsed <= CONTACT_AT + 0.015:
+			var swing_time := BREAKER_SWING_TIME if _breaker else SWING_TIME
+			var contact_at := BREAKER_CONTACT_AT if _breaker else CONTACT_AT
+			var elapsed := swing_time - maxf(0.0, timer)
+			if elapsed <= contact_at + 0.015:
 				# Commit to the announced bearing; the body plants just after contact.
-				motion = aim * lerpf(4.7, 7.2, elapsed / (CONTACT_AT + 0.015))
-			_pose_swing(elapsed)
-			resolve_contact = not _contact_resolved and elapsed >= CONTACT_AT
+				var drive := elapsed / (contact_at + 0.015)
+				motion = aim * (lerpf(3.1, 7.2, drive) if _breaker else lerpf(4.7, 7.2, drive))
+			if _breaker:
+				_pose_breaker_swing(elapsed)
+			else:
+				_pose_swing(elapsed)
+			resolve_contact = not _contact_resolved and elapsed >= contact_at
 			finish_swing = timer <= 0.0
 		State.RECOVER, State.STAGGER:
 			_pose_settle(delta)
 			if timer <= 0.0:
 				state = State.HUNT
-				cooldown = (0.84 if ranged else 0.45) + absf(sin(phase)) * 0.46
+				cooldown = (0.84 if ranged else (0.59 if _breaker else 0.45)) + absf(sin(phase)) * 0.46
 
 	recoil = recoil.move_toward(Vector3.ZERO, 13.0 * delta)
 	velocity = motion + recoil
@@ -179,27 +216,29 @@ func _resolve_swing() -> void:
 	var offset := player.global_position - global_position
 	offset.y = 0.0
 	var result := "miss"
-	if (offset.length_squared() <= MELEE_RANGE * MELEE_RANGE and offset.normalized().dot(aim) >= ARC_DOT
+	var reach := BREAKER_RANGE if _breaker else MELEE_RANGE
+	var min_dot := BREAKER_ARC_DOT if _breaker else ARC_DOT
+	if (offset.length_squared() <= reach * reach and offset.normalized().dot(aim) >= min_dot
 		and _cover_clear(player.global_position)):
-		result = str(player.call("receive_attack", 13, global_position, false))
+		result = str(player.call("receive_attack", 20 if _breaker else 13, global_position, false))
 	match result:
 		"hit":
-			_recover_for = 0.43
-			impact.emit("MELEE HIT", 0.84)
+			_recover_for = 0.79 if _breaker else 0.43
+			impact.emit("MELEE HIT", 1.0 if _breaker else 0.84)
 		"blocked":
-			_recover_for = 0.46
+			_recover_for = 0.87 if _breaker else 0.46
 			arm.rotation.x -= 0.30
-			recoil -= aim * 1.45
-			impact.emit("MELEE BLOCK", 0.56)
+			recoil -= aim * (2.3 if _breaker else 1.45)
+			impact.emit("MELEE BLOCK", 0.76 if _breaker else 0.56)
 		"parried":
 			poise = 0
 			recoil -= aim * 3.35
 			arm.rotation.x = -0.85
 			arm.rotation.y = 1.1
-			_stagger(1.08)
+			_stagger(1.29 if _breaker else 1.08)
 			impact.emit("MELEE PARRY", 1.0)
 		_:
-			impact.emit("MELEE MISS", 0.18)
+			impact.emit("MELEE MISS", 0.28 if _breaker else 0.18)
 
 
 func _pose_hunt(delta: float, speed: float) -> void:
@@ -218,6 +257,15 @@ func _pose_tell(t: float) -> void:
 	accent.albedo_color = hot.lerp(Color.WHITE, t * t)
 	if ranged:
 		arm.rotation.x = -0.09
+		return
+	if _breaker:
+		var lift := smoothstep(0.02, 0.65, t)
+		arm.rotation = Vector3(lerpf(-0.29, -2.38, lift), lerpf(0.12, 0.04, lift), -0.12 * lift)
+		torso.rotation = Vector3(-0.20 * lift, 0.08 * lift, -0.10 * lift)
+		torso.position = Vector3(0.0, -0.09 * lift, -0.11 * lift)
+		_legs[0].position.z = 0.17 * lift
+		_legs[1].position.z = -0.24 * lift
+		tell.scale.x = 0.8 + 0.2 * t
 		return
 	var gather := smoothstep(0.0, 0.82, t)
 	arm.rotation = Vector3(-0.25 - 0.66 * gather, 0.32 + 1.33 * gather, 0.30 * gather)
@@ -242,9 +290,24 @@ func _pose_swing(elapsed: float) -> void:
 	_slash_material.albedo_color = Color("#ffaf7b", lerpf(0.76, 0.0, follow))
 
 
+func _pose_breaker_swing(elapsed: float) -> void:
+	var drive := smoothstep(0.035, BREAKER_CONTACT_AT, elapsed)
+	var drag := smoothstep(BREAKER_CONTACT_AT, BREAKER_SWING_TIME, elapsed)
+	arm.rotation = Vector3(lerpf(-2.38, 0.74, drive) + 0.15 * drag, 0.04 - 0.10 * drag, -0.12)
+	torso.rotation = Vector3(lerpf(-0.20, 0.42, drive) + 0.07 * drag, 0.08 - 0.09 * drive, -0.10)
+	torso.position = Vector3(-0.02 * drag, -0.09 - 0.13 * drive, lerpf(-0.11, 0.22, drive))
+	_legs[0].position.z = lerpf(0.17, -0.23, drive)
+	_legs[1].position.z = lerpf(-0.24, 0.37, drive) - 0.19 * drag
+	slash.visible = elapsed >= 0.092 and elapsed <= BREAKER_CONTACT_AT + 0.12
+	slash.position = Vector3(0.36, 1.04 - 0.20 * drag, 0.11)
+	slash.rotation.x = clampf(arm.rotation.x - 0.59, -1.10, 0.25)
+	_slash_material.albedo_color = Color("#e6bcff", 0.85 * (1.0 - drag))
+
+
 func _pose_settle(delta: float) -> void:
 	var relax := minf(1.0, (9.0 if state == State.STAGGER else 6.0) * delta)
-	arm.rotation = arm.rotation.lerp(Vector3.ZERO, relax)
+	var rest := Vector3(-0.29, 0.0, 0.0) if _breaker else Vector3.ZERO
+	arm.rotation = arm.rotation.lerp(rest, relax)
 	torso.rotation = torso.rotation.lerp(Vector3.ZERO, relax)
 	torso.position = torso.position.lerp(Vector3.ZERO, relax)
 	for leg in _legs:
@@ -265,7 +328,7 @@ func receive_strike(damage: int, posture: int, direction: Vector3, impulse: floa
 		set_physics_process(false)
 		died.emit()
 		queue_free()
-	elif poise >= (30 if ranged else 38):
+	elif poise >= (30 if ranged else (46 if _breaker else 38)):
 		poise = 0
 		_stagger(0.72)
 
@@ -430,6 +493,30 @@ func _configure_glow(mat: StandardMaterial3D) -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+
+func _make_overhead_trace() -> MeshInstance3D:
+	# Vertical ribbon behind the falling head; no collision or weapon asset.
+	var ribbon := MeshInstance3D.new()
+	var mesh := ImmediateMesh.new()
+	_configure_glow(_slash_material)
+	_slash_material.vertex_color_use_as_albedo = true
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _slash_material)
+	for sample in range(14):
+		var t := float(sample) / 13.0
+		var angle := lerpf(-1.41, 0.40, t)
+		var ray := Vector3(0.0, -sin(angle), cos(angle))
+		var alpha := sin(PI * t)
+		mesh.surface_set_color(Color(0.70, 0.34, 0.95, alpha * 0.12))
+		mesh.surface_add_vertex(ray * 0.86 - Vector3.RIGHT * 0.12)
+		mesh.surface_set_color(Color(0.94, 0.84, 1.0, alpha))
+		mesh.surface_add_vertex(ray * 1.48 + Vector3.RIGHT * 0.12)
+	mesh.surface_end()
+	ribbon.mesh = mesh
+	ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ribbon.hide()
+	rig.add_child(ribbon)
+	return ribbon
 
 
 func _make_slash() -> MeshInstance3D:
