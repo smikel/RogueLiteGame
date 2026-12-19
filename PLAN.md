@@ -2,6 +2,8 @@
 
 **Status: planning only.** Target native Windows/Linux, Godot 4, Compatibility renderer, typed GDScript, fixed isometric 3D and original low-poly sci-fi fantasy. The appeal is turning defence into offence: parry a blade to open a heavy strike, or send a ranged bolt back while another enemy closes in. Use the supplied games as feel references, not assets, names or story.
 
+[DESIGN.md](DESIGN.md) is the full design brief. This plan orders the work; it does not remove features from the design.
+
 ## First playable: the proving room
 
 1. **Move and strike.** One original grey-box arena, fixed camera, energy blade, collision and a target dummy. Camera-relative movement and directional attacks on keyboard/mouse and controller. Pin the working Godot minor in the README. F5 and `godot --path .` must open the same room.
