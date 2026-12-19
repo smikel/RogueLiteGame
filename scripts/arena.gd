@@ -5,6 +5,7 @@ const ENEMY_SCRIPT = preload("res://scripts/enemy.gd")
 const BOONS = preload("res://scripts/boons.gd")
 const COMBAT_AUDIO = preload("res://scripts/combat_audio.gd")
 const CHASE = preload("res://scripts/chase_camera.gd")
+const LEVEL_LAYOUT = preload("res://scripts/level_layout.gd")
 const MINT := Color("#6cf4de")
 const AMBER := Color("#ffb662")
 var player: CharacterBody3D
@@ -61,6 +62,7 @@ func _start_room() -> void:
 	_fighters = Node3D.new()
 	_fighters.name = "Fighters"
 	add_child(_fighters)
+	LEVEL_LAYOUT.build(_fighters, room_index)
 	phase = "FIGHT"
 	_active = 2 if room_index == 1 else 3
 	_paused = false
@@ -85,7 +87,7 @@ func _start_room() -> void:
 		_spawn_enemy(Vector3(4.0, 0.0, -1.8), false)
 		_spawn_enemy(Vector3(0.0, 0.0, -5.0), true)
 	_end_panel.hide()
-	_show_cue("Read the wind-up. Parry just before impact." if room_index == 1 else "Rematch: your vitality is restored. Try your new boon.")
+	_show_cue("Read the wind-up. Parry just before impact." if room_index == 1 else "Twin Relays: use the cover to cut off incoming bolts.")
 
 func _spawn_enemy(pos: Vector3, is_ranged: bool) -> void:
 	var enemy := CharacterBody3D.new()
@@ -129,7 +131,8 @@ func _process(delta: float) -> void:
 	_health.max_value = maximum
 	_health.value = life
 	_health_label.text = "VITALITY   %d / %d" % [life, maximum]
-	_wave.text = "ROOM %d / 2   ·   %02d WARDENS LEFT   ·   ATTEMPT %02d" % [room_index, _active, _attempt]
+	var title := "EMBER THRESHOLD" if room_index == 1 else "TWIN RELAYS"
+	_wave.text = "%s   ·   %d / 2   ·   %02d LEFT" % [title, room_index, _active]
 	_cue_clock = maxf(0.0, _cue_clock - delta)
 	_callout.modulate.a = minf(_cue_clock * 3.0, 1.0)
 

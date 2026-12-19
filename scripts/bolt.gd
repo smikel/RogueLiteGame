@@ -32,8 +32,11 @@ func _physics_process(delta: float) -> void:
 		return
 	var start := global_position
 	var finish := start + heading * speed * delta
+	var cover := _cover_on_path(start, finish)
+	if not cover.is_empty():
+		finish = cover["position"]
 	if not reflected:
-		if not crossed_player and _touch(start, finish, player.global_position, 0.55):
+		if not crossed_player and _touch(start, finish, player.global_position, 0.55) and _clear_to(start, player.global_position):
 			crossed_player = true
 			var from := start - heading * 0.65
 			var result := str(player.call("receive_attack", 12, from, true))
@@ -55,7 +58,7 @@ func _physics_process(delta: float) -> void:
 			var enemy := thing as Node3D
 			if not is_instance_valid(enemy) or enemy.get("dead"):
 				continue
-			if _touch(start, finish, enemy.global_position, 0.64):
+			if _touch(start, finish, enemy.global_position, 0.64) and _clear_to(start, enemy.global_position):
 				var distance := _flat(enemy.global_position - start).dot(heading)
 				if distance < nearest_dist:
 					nearest_dist = distance
@@ -66,6 +69,22 @@ func _physics_process(delta: float) -> void:
 			_finish()
 			return
 	global_position = finish
+	if not cover.is_empty():
+		_finish()
+
+func _cover_on_path(from: Vector3, to: Vector3) -> Dictionary:
+	if from.distance_squared_to(to) < 0.000001:
+		return {}
+	var query := PhysicsRayQueryParameters3D.create(from, to, 4)
+	query.hit_from_inside = true
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty() and (hit["collider"] as Node).is_in_group("arena_cover"):
+		return hit
+	return {}
+
+func _clear_to(from: Vector3, target: Vector3) -> bool:
+	var center_at_bolt_height := Vector3(target.x, from.y, target.z)
+	return _cover_on_path(from, center_at_bolt_height).is_empty()
 
 func _return_direction() -> Vector3:
 	if is_instance_valid(shooter) and not shooter.get("dead"):

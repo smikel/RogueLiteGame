@@ -38,4 +38,6 @@ Verified with the native engine in headless mode using the README command. It ch
 
 **Latest tuning pass:** faster free movement/guard strafe and a burst-and-coast dodge without extending i-frames. Player and enemy each own the timing and pose of their attacks and emit an `impact(cue, strength)` signal. The arena uses it for contact-only camera response and brief strong-contact freeze; misses never get either. Camera motion can be disabled with H. Keep `tests/impact_smoke.gd` alongside the two prior suites.
 
-**Next ticket:** review one real rendered duel for readable blade contact, recovery and footing before adding content. After tuning, add one interactive hazard or movable object, then iterate on build synergies. Do not label this two-room prototype a full run.
+**Level and animation lanes:** `scripts/level_layout.gd` builds room-local collision and visuals, owned by the level lane. Layer 1 is world geometry; tall `arena_cover` also uses layer 3 (mask bit 4) for bolts. Keep cover hit, player strike occlusion and AI line of sight consistent. Player visuals remain procedural and live in `scripts/player.gd`; keep action timings and hit dispatch authoritative when changing poses. `tests/layout_smoke.gd` checks the cover and new room/reset behavior.
+
+**Next ticket:** review a real rendered duel for blade and footing readability, then try one active environmental interaction and a boon that changes how the player uses it. No Windows/physical controller claims without a real run.

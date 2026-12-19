@@ -20,10 +20,15 @@ var facing: Vector3 = Vector3.FORWARD
 var boon_effects: Dictionary = {}
 var attack_multiplier: float = 1.0
 
+var _figure := Node3D.new()
 var _body := Node3D.new()
+var _off_arm := Node3D.new()
 var _arm := Node3D.new()
 var _blade: MeshInstance3D
 var _feet: Array[MeshInstance3D] = []
+var _thighs: Array[MeshInstance3D] = []
+var _shins: Array[MeshInstance3D] = []
+var _knees: Array[MeshInstance3D] = []
 var _ward: MeshInstance3D
 var _ward_mat: StandardMaterial3D
 var _visor: MeshInstance3D
@@ -45,7 +50,8 @@ var _roll_cd: float = 0.0
 var _combo: int = 0
 var _chain_left: float = 0.0
 var _flash: float = 0.0
-var _tilt: float = 0.0
+var _pose_event: String = ""
+var _pose_left: float = 0.0
 var _gait_phase: float = 0.0
 var _gait_blend: float = 0.0
 
@@ -87,34 +93,57 @@ func _ready() -> void:
 	hitbox.shape = capsule
 	add_child(hitbox)
 	hitbox.position.y = 0.78
-	add_child(_body)
+	add_child(_figure)
+	_figure.name = "ProceduralRig"
+	_figure.add_child(_body)
+	_body.name = "Torso"
 	var dark := _mat(Color("#152539"))
 	var cloth := _mat(Color("#28616d"))
 	var brass := _mat(Color("#e8a74d"))
 	var light := _mat(Color("#6bffef"), true)
 	var box := BoxMesh.new()
+	var leg := _prism(6,0.45,0.61)
 	for side in [-1.0, 1.0]:
-		var foot := _piece(_body, box, Vector3(float(side)*0.21,0.18,0.02), Vector3(0.27,0.34,0.43),dark)
-		foot.rotation.y = float(side)*-0.13
+		var tag := "Left" if float(side) < 0.0 else "Right"
+		var foot := _piece(_figure, box, Vector3(float(side)*0.23,0.11,0.02), Vector3(0.25,0.20,0.42),dark)
+		foot.name = tag + "Boot"
+		foot.rotation.y = -float(side) * 0.17
+		_piece(foot,box,Vector3(0.0,0.32,-0.24),Vector3(0.92,0.32,0.49),brass)
 		_feet.append(foot)
-	_piece(_body,_prism(7,0.37,0.52),Vector3(0,0.66,0),Vector3(1,0.57,0.85),cloth)
+		_thighs.append(_piece(_figure, leg, Vector3.ZERO, Vector3.ONE, cloth))
+		_thighs[-1].name = tag + "Thigh"
+		_shins.append(_piece(_figure, leg, Vector3.ZERO, Vector3.ONE, dark))
+		_shins[-1].name = tag + "Shin"
+		_knees.append(_piece(_figure, box, Vector3.ZERO, Vector3(0.18,0.18,0.18), brass))
+		_knees[-1].name = tag + "Knee"
+	_piece(_body,_prism(7,0.39,0.51),Vector3(0,0.82,0),Vector3(1,0.35,0.85),cloth)
 	_piece(_body,_prism(6,0.49,0.32),Vector3(0,1.03,0),Vector3(1,0.44,0.75),dark)
 	_piece(_body,_prism(7,0.30,0.53),Vector3(0,1.21,0.02),Vector3(1.12,0.22,0.88),brass)
 	_piece(_body,_prism(8,0.21,0.31),Vector3(0,1.47,-0.015),Vector3(1,0.39,1),cloth)
 	_visor = _piece(_body,box,Vector3(0,1.50,-0.25),Vector3(0.37,0.075,0.08),light)
 	_body.add_child(_arm)
-	_arm.position = Vector3(0.36,0.93,-0.07)
-	_piece(_arm,box,Vector3(0,0,-0.19),Vector3(0.11,0.12,0.36),brass)
+	_arm.position = Vector3(0.42,1.00,-0.07)
+	_arm.name = "BladeArm"
+	_piece(_arm,leg,Vector3(0.03,0.07,0.01),Vector3(0.25,0.25,0.20),cloth)
+	_piece(_arm,box,Vector3(0,0,-0.15),Vector3(0.18,0.18,0.29),dark)
+	_piece(_arm,box,Vector3(0,0,-0.27),Vector3(0.17,0.15,0.14),brass)
+	_body.add_child(_off_arm)
+	_off_arm.name = "FreeArm"
+	_off_arm.position = Vector3(-0.44,1.06,-0.03)
+	_piece(_off_arm,leg,Vector3(0,-0.12,0.0),Vector3(0.24,0.30,0.22),cloth)
+	_piece(_off_arm,box,Vector3(0,-0.24,-0.13),Vector3(0.18,0.15,0.27),dark)
+	_piece(_off_arm,box,Vector3(0,-0.24,-0.24),Vector3(0.18,0.18,0.12),brass)
 	_blade = _piece(_arm,_prism(4,0.02,0.11),Vector3(0,0,-0.89),Vector3(1,1.11,0.66),light)
 	_blade.rotation.x = -PI/2.0
 	_ward_mat = _mat(Color("#78efff"), true)
 	_ward = _piece(_body,_prism(6,0.43,0.35),Vector3(-0.2,0.88,-0.51),Vector3(1,0.09,1),_ward_mat)
 	_ward.rotation.x = PI/2.0
 	_ward.hide()
-	_body.add_child(_ribbon)
-	_ribbon.position.y = 0.78
+	_figure.add_child(_ribbon)
+	_ribbon.position.y = 0.80
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ribbon.hide()
+	_visual(0.0, 0.0, false)
 
 # All combat directions are in the walking plane. Prefer the chase camera's
 # yaw API; a plain Camera3D still works in test scenes and the editor.
@@ -290,7 +319,7 @@ func _strike() -> void:
 		delta_pos.y = 0.0
 		var dst := delta_pos.length()
 		var direction := delta_pos / dst if dst > 0.001 else facing
-		if dst <= reach and direction.dot(facing) >= cos(arc):
+		if dst <= reach and direction.dot(facing) >= cos(arc) and _clear_strike_path(entity):
 			entity.call("receive_strike",roundi(power * attack_multiplier),strain,direction,shove)
 			contacted = true
 	if contacted:
@@ -301,6 +330,30 @@ func _strike() -> void:
 				impact.emit("PUSH CONTACT", 0.50)
 			_:
 				impact.emit("BLADE CONTACT", 0.52 if _combo == 3 else 0.36)
+
+func _clear_strike_path(target: Node3D) -> bool:
+	var from := global_position + Vector3.UP * 0.92
+	var to := Vector3(target.global_position.x, from.y, target.global_position.z)
+	if from.distance_squared_to(to) < 0.0001:
+		return true
+	var excludes: Array[RID] = [get_rid()]
+	if target is CollisionObject3D:
+		excludes.append((target as CollisionObject3D).get_rid())
+	# Track world geometry (1) and explicit relay cover (4); the group
+	# determines whether it stops a strike, not an unrelated collision body.
+	var query := PhysicsRayQueryParameters3D.create(from, to, 5, excludes)
+	query.hit_from_inside = true
+	var state := get_world_3d().direct_space_state
+	for _step in 8:
+		var hit := state.intersect_ray(query)
+		if hit.is_empty():
+			return true
+		var obstacle := hit["collider"] as Node
+		if is_instance_valid(obstacle) and obstacle.is_in_group("arena_cover"):
+			return false
+		excludes.append(hit["rid"])
+		query.exclude = excludes
+	return true
 
 func reflected_bolt_damage(base_damage: int) -> int:
 	return roundi(base_damage * float(boon_effects.get("reflected_damage_factor", 1.0)))
@@ -315,20 +368,26 @@ func receive_attack(damage: int, source: Vector3, reflectable: bool = false) -> 
 		if _guard_time > 0.0:
 			_guard_time = 0
 			_flash = 0.20
+			_pose_event = "parry"
+			_pose_left = 0.22
 			feedback.emit("BOLT RETURNED" if reflectable else "PARRY")
 			return "parried"
 		feedback.emit("GUARDED")
 		_flash = 0.08
+		_pose_event = "block"
+		_pose_left = 0.16
 		return "blocked"
 	hp = maxi(0, hp - maxi(0, damage))
 	_flash = 0.18
+	_pose_event = "hit"
+	_pose_left = 0.17
 	feedback.emit("HIT  −%d" % damage)
 	if hp == 0:
 		dead = true
 		_ribbon.hide()
 		_ward.hide()
-		_body.rotation.z = -1.35
-		_body.position.y = 0.17
+		_figure.rotate_object_local(Vector3.FORWARD, 1.35)
+		_figure.position.y = 0.17
 		velocity = Vector3.ZERO
 		died.emit()
 	return "hit"
@@ -352,56 +411,145 @@ func _arc(radius: float, width: float, spread: float, color: Color) -> void:
 	_ribbon.mesh = mesh
 	_ribbon.hide()
 
-func _visual(dt: float, speed: float, guarding: bool) -> void:
-	_body.rotation.y = atan2(-facing.x,-facing.z)
-	var gait_target := clampf(speed / RUN_SPEED, 0.0, 1.0) if _mode != "dodge" else 0.0
-	_gait_blend = move_toward(_gait_blend, gait_target, 12.0 * dt)
-	_gait_phase = fposmod(_gait_phase + dt * minf(speed, RUN_SPEED) * 2.25, TAU)
-	var local_velocity := get_real_velocity().rotated(Vector3.UP, -_body.rotation.y)
-	var stride_forward := clampf(local_velocity.z / RUN_SPEED, -1.0, 1.0)
-	var stride_side := clampf(local_velocity.x / RUN_SPEED, -1.0, 1.0)
+# Everything below drives meshes only. The actor, collision capsule, action
+# clock, hit directions and i-frames never use any pose offsets.
+func _rig_link(mesh: MeshInstance3D, from: Vector3, to: Vector3, width: float) -> void:
+	var bone := to - from
+	mesh.position = (from + to) * 0.5
+	mesh.quaternion = Quaternion(Vector3.UP, bone.normalized()) if bone.length_squared() > 0.0001 else Quaternion.IDENTITY
+	mesh.scale = Vector3(width, bone.length(), width)
+
+
+func _pose_legs(dt: float, velocity_local: Vector3, hip_drop: float, braced: float, tuck: float) -> void:
+	var speed := velocity_local.length()
+	var target := minf(speed / RUN_SPEED, 1.0) if _mode != "dodge" else 0.0
+	_gait_blend = move_toward(_gait_blend, target, dt * (9.0 if speed > 0.05 else 13.0))
+	var stride_m := lerpf(0.70, 1.92, _gait_blend)
+	var heading := velocity_local.normalized()
+	if speed > 0.05 and _mode != "dodge":
+		_gait_phase = fposmod(_gait_phase + speed * dt / stride_m, 1.0)
+	if _gait_blend < 0.001:
+		_gait_phase = 0.0
+	var plant_fraction := 0.58
+	var half_stride := stride_m * plant_fraction * 0.5
 	for i in _feet.size():
-		var foot := _feet[i]
-		var step := _gait_phase + float(i) * PI
-		var swing := cos(step) * 0.22 * _gait_blend
-		var side := -1.0 if i == 0 else 1.0
-		foot.position = Vector3(side * 0.21 + stride_side * swing,
-			0.18 + maxf(0.0, sin(step)) * 0.09 * _gait_blend,
-			0.02 + stride_forward * swing)
-	_body.position.y = absf(sin(_gait_phase)) * 0.055 * _gait_blend
-	_tilt = move_toward(_tilt,0.0,dt*5.0)
-	_body.rotation.x = stride_forward * 0.10 if _mode == "free" else 0.0
-	_arm.rotation = Vector3(0,-0.18,0)
-	_ward.visible = guarding
-	var quick_guard := _guard_time > 0.0
-	_ward_mat.emission_energy_multiplier = 1.9 if quick_guard else 0.55
+		var side := float(i * 2 - 1)
+		var phase := fposmod(_gait_phase + float(i) * 0.5, 1.0)
+		var grounded := phase < plant_fraction
+		var flight := clampf((phase - plant_fraction) / (1.0 - plant_fraction), 0.0, 1.0)
+		# Stance foot goes straight backwards relative to travel, cancelling
+		# translation for that part of the cycle. Swing returns it in an arc.
+		var step := remap(phase, 0.0, plant_fraction, half_stride, -half_stride) if grounded else lerpf(-half_stride, half_stride, smoothstep(0.0, 1.0, flight))
+		var lift := 0.0 if grounded else sin(PI * flight) * 0.22
+		var foot := Vector3(side * (0.23 + braced * 0.10), 0.11, 0.02 - side * braced * 0.16)
+		foot += heading * step * _gait_blend + Vector3.UP * lift * _gait_blend
+		foot = foot.lerp(Vector3(side * 0.29, 0.48, 0.19), tuck)
+		_feet[i].position = foot
+		_feet[i].rotation = Vector3(tuck * 0.57 + lift * 1.75 * _gait_blend * cos(PI * flight), -side * 0.17, 0)
+		var ankle := foot + Vector3(0.0, 0.075, 0.075)
+		var hip := Vector3(side * 0.20, 0.84 - hip_drop, 0.03)
+		var axis := (ankle - hip).normalized()
+		var bend_dir := (Vector3.FORWARD - axis * Vector3.FORWARD.dot(axis)).normalized()
+		var bend := sqrt(maxf(0.012, 0.39 * 0.39 - (ankle - hip).length_squared() * 0.25))
+		var knee := (hip + ankle) * 0.5 + bend_dir * minf(0.30, bend + tuck * 0.10)
+		_knees[i].position = knee
+		_rig_link(_thighs[i], hip, knee, 0.27)
+		_rig_link(_shins[i], knee, ankle, 0.21)
+
+
+func _visual(dt: float, _speed: float, guarding: bool) -> void:
+	var yaw := atan2(-facing.x,-facing.z)
+	var yaw_basis := Basis(Vector3.UP, yaw)
+	var walk := get_real_velocity().rotated(Vector3.UP, -yaw)
+	walk.y = 0.0
+	_figure.transform = Transform3D(yaw_basis, Vector3.ZERO)
+	_pose_left = maxf(0.0, _pose_left - dt)
+	var braced := 0.0
+	var hip_drop := 0.035 * absf(cos(_gait_phase * TAU)) * _gait_blend
+	var tuck := 0.0
+	var torso_pitch := clampf(walk.z / RUN_SPEED, -1.0, 1.0) * 0.12
+	var torso_lean := clampf(walk.x / RUN_SPEED, -1.0, 1.0) * -0.13
+	var windup_twist := 0.0
+	var drive := 0.0
+	_arm.rotation = Vector3(-0.08,-0.20,0.03)
+	_off_arm.rotation = Vector3(0.16, 0.15, -0.12)
+	_ward.visible = guarding or (_pose_event == "parry" and _pose_left > 0)
+	var quick_guard := _guard_time > 0.0 or (_pose_event == "parry" and _pose_left > 0)
+	_ward_mat.emission_energy_multiplier = 1.95 if quick_guard else 0.56
 	_ward.scale.x = 1.38 if quick_guard or _flash > 0 else 0.84
 	_visor.scale.x = 0.48 if _flash > 0 else 0.37
 	match _mode:
 		"dodge":
-			var rot_axis := _roll_dir.rotated(Vector3.UP,-_body.rotation.y)
-			var roll := TAU * _age / _duration
-			_body.rotation.x = rot_axis.z*roll
-			_tilt = -rot_axis.x*roll
-			_body.position.y = 0.15 + sin(PI*_age/_duration)*0.34
-		"push", "heavy", "light":
-			var t := _age / _duration
-			var swing_dir := -1.0 if _mode == "light" and _combo == 2 else 1.0
-			# Cross the target at impact rather than start the follow-through
-			# after damage has already appeared.
-			var windup_end := _impact_at * 0.56
-			var follow_end := _impact_at + (_impact_at - windup_end)
-			if _age < windup_end:
-				_arm.rotation.y = lerpf(-0.18,1.48 * swing_dir,smoothstep(0.0,windup_end,_age))
+			var phase := clampf(_age / _duration, 0.0, 1.0)
+			tuck = smoothstep(0.03, 0.29, phase) * (1.0 - smoothstep(0.62, 0.96, phase))
+			hip_drop = 0.14 * tuck
+			var theta := TAU * smoothstep(0.10, 0.94, phase)
+			var local_axis := Vector3.UP.cross(_roll_dir.rotated(Vector3.UP, -yaw)).normalized()
+			var spin := Basis(local_axis, theta)
+			var pivot := Vector3.UP * 0.73
+			var centre := Vector3.UP * (0.73 - 0.19 * tuck)
+			_figure.transform = Transform3D(yaw_basis * spin, yaw_basis * (centre - spin * pivot))
+			walk = Vector3.ZERO
+			torso_pitch = 0.34 * tuck
+			torso_lean = 0.0
+			_arm.rotation = Vector3(0.57 * tuck, -1.18 * tuck, 0.35 * tuck)
+			_off_arm.rotation = Vector3(0.53 * tuck, 0.72 * tuck, -0.24 * tuck)
+		"heavy", "light", "push":
+			var heavy := _mode == "heavy"
+			var push := _mode == "push"
+			var swing_dir := -1.0 if (_mode == "light" and _combo == 2) else 1.0
+			var load_end := _impact_at * (0.70 if heavy else 0.55)
+			var release_end := minf(_duration - 0.06, _impact_at + (_impact_at - load_end))
+			var load := smoothstep(0.0, load_end, _age)
+			var release := smoothstep(load_end, release_end, _age)
+			var ease_out := 1.0 - smoothstep(release_end, _duration, _age)
+			var transfer := load * ease_out
+			windup_twist = lerpf(-0.34, 0.32, release) * transfer * swing_dir
+			drive = (release * 0.16 - (1.0 - release) * 0.05) * transfer
+			braced = transfer * (1.0 if heavy else 0.58)
+			hip_drop += transfer * (0.13 if heavy else 0.065)
+			torso_pitch += lerpf(0.22,-0.28,release) * transfer
+			if heavy:
+				_arm.rotation = Vector3(lerpf(1.55,-0.72,release)*transfer, 0.30*(1.0-release)*transfer, 0.54*transfer)
+				_off_arm.rotation = Vector3(0.79*transfer, -0.45*transfer, -0.35*transfer)
+			elif push:
+				_arm.rotation = Vector3(-0.16, 0.67*transfer, 0.25*transfer)
+				_off_arm.rotation = Vector3(0.28, lerpf(0.84,-0.18,release)*transfer, -0.44*transfer)
 			else:
-				var swing := smoothstep(windup_end,follow_end,_age)
-				var recover := smoothstep(follow_end,_duration,_age)
-				_arm.rotation.y = lerpf(lerpf(1.48,-1.48,swing)*swing_dir,-0.18,recover)
-			_arm.rotation.z = (0.72 if _mode == "heavy" else 0.25)*sin(t*PI)
-			_ribbon.visible = _age >= _impact_at and _age <= _impact_at+0.14
-			_ribbon.scale = Vector3.ONE * lerpf(0.82,1.0,clampf((_age-_impact_at+0.04)*8.0,0.0,1.0))
+				_arm.rotation.y = lerpf(-0.20,lerpf(1.43,-1.43,release)*swing_dir,transfer)
+				_arm.rotation.z = 0.27 * transfer
+				_off_arm.rotation.y = 0.35 * transfer * swing_dir
+			_ribbon.visible = _age >= _impact_at and _age <= _impact_at + 0.14
+			_ribbon.scale = Vector3.ONE * lerpf(0.82, 1.0, clampf((_age - _impact_at + 0.04) * 8.0, 0.0, 1.0))
 		_:
 			if guarding:
-				_arm.rotation.y = -0.95
-	_body.rotation.z = _tilt if _mode == "dodge" else stride_side * -0.12
-
+				braced = 0.85
+				hip_drop += 0.11
+				_arm.rotation = Vector3(0.48 if quick_guard else 0.31, -0.98, 0.32)
+				_off_arm.rotation = Vector3(0.42, -0.10, -0.33)
+				torso_pitch -= 0.12
+			elif _gait_blend > 0.03:
+				_arm.rotation.x -= cos(_gait_phase * TAU) * 0.26 * _gait_blend
+				_off_arm.rotation.x += cos(_gait_phase * TAU) * 0.57 * _gait_blend
+	var recoil := smoothstep(0.0, 0.16, _pose_left)
+	if _mode != "dodge" and recoil > 0.0:
+		match _pose_event:
+			"parry":
+				torso_pitch += 0.18 * recoil
+				windup_twist -= 0.22 * recoil
+				_arm.rotation.x += 0.37 * recoil
+				_arm.rotation.y -= 0.85 * recoil
+				hip_drop += 0.10 * recoil
+			"block":
+				torso_pitch += 0.27 * recoil
+				_arm.rotation.z += 0.24 * recoil
+				hip_drop += 0.08 * recoil
+			"hit":
+				torso_pitch += 0.37 * recoil
+				torso_lean += 0.19 * recoil
+				hip_drop += 0.09 * recoil
+	# Tilt the torso around its belt so shoulder weight doesn't lift the shoes.
+	var waist := Vector3.UP * 0.77
+	var posture := Basis.from_euler(Vector3(torso_pitch, windup_twist, torso_lean))
+	_body.transform = Transform3D(posture, waist - posture * waist + Vector3(0, -hip_drop, -drive))
+	_pose_legs(dt, walk, hip_drop, braced, tuck)

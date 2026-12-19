@@ -9,6 +9,7 @@ const CONTACT_AT := 0.125
 const MELEE_RANGE := 2.16
 const COMMIT_RANGE := 2.28
 const ARC_DOT := 0.57
+const ROUTE_CLEARANCE := 0.48
 
 enum State { HUNT, TELL, RECOVER, STAGGER, SWING }
 
@@ -38,6 +39,10 @@ var _slash_material := StandardMaterial3D.new()
 var _step_clock := 0.0
 var _contact_resolved := false
 var _recover_for := 0.56
+var _route_refresh := 0.0
+var _route_point := Vector2.ZERO
+var _route_goal := Vector2.ZERO
+var _route_direct := true
 
 
 func _ready() -> void:
@@ -106,15 +111,16 @@ func _physics_process(delta: float) -> void:
 	var finish_swing := false
 	match state:
 		State.HUNT:
-			_face(toward)
-			var retreat := ranged and distance < 4.2
-			var approach := distance > (7.6 if ranged else 1.7)
+			var clear_sight := _cover_clear(player.global_position)
+			var retreat := ranged and clear_sight and distance < 4.2
+			var approach := not clear_sight or distance > (7.6 if ranged else 1.7)
 			if retreat:
-				motion = -toward * 1.90
+				motion = _steer_to(global_position - toward * 2.0, delta) * 1.90
 			elif approach:
-				motion = toward * (2.48 if ranged else 4.1)
+				motion = _steer_to(player.global_position, delta) * (2.94 if ranged and not clear_sight else (2.48 if ranged else 4.1))
+			_face(toward if clear_sight else motion.normalized())
 			_pose_hunt(delta, motion.length())
-			if cooldown <= 0.0 and distance <= (10.0 if ranged else COMMIT_RANGE):
+			if clear_sight and cooldown <= 0.0 and distance <= (10.0 if ranged else COMMIT_RANGE):
 				state = State.TELL
 				timer = windup
 				if toward != Vector3.ZERO:
@@ -133,7 +139,11 @@ func _physics_process(delta: float) -> void:
 				if ranged:
 					state = State.RECOVER
 					timer = 0.54
-					_shoot()
+					if _cover_clear(player.global_position) and _cover_clear(global_position + aim * distance):
+						_shoot()
+					else:
+						# The target ducked behind cover after the windup started.
+						timer = 0.18
 				else:
 					state = State.SWING
 					timer = SWING_TIME
@@ -169,7 +179,8 @@ func _resolve_swing() -> void:
 	var offset := player.global_position - global_position
 	offset.y = 0.0
 	var result := "miss"
-	if offset.length_squared() <= MELEE_RANGE * MELEE_RANGE and offset.normalized().dot(aim) >= ARC_DOT:
+	if (offset.length_squared() <= MELEE_RANGE * MELEE_RANGE and offset.normalized().dot(aim) >= ARC_DOT
+		and _cover_clear(player.global_position)):
 		result = str(player.call("receive_attack", 13, global_position, false))
 	match result:
 		"hit":
@@ -271,6 +282,137 @@ func _stagger(time: float) -> void:
 func _face(dir: Vector3) -> void:
 	if dir.length_squared() > 0.00001:
 		rig.rotation.y = atan2(dir.x, dir.z)
+
+
+
+func _cover_clear(destination: Vector3) -> bool:
+	if get_tree().get_first_node_in_group("arena_cover") == null:
+		return true
+	var origin := global_position + Vector3.UP * 0.95
+	var target := destination + Vector3.UP * 0.95
+	if origin.distance_squared_to(target) < 0.005:
+		return true
+	var ignored: Array[RID] = [get_rid(), player.get_rid()]
+	var ray := PhysicsRayQueryParameters3D.create(origin, target, 1, ignored)
+	ray.hit_from_inside = true
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if hit.is_empty():
+		return true
+	var collider := hit.get("collider") as Node
+	return not is_instance_valid(collider) or not collider.is_in_group("arena_cover")
+
+
+func _steer_to(destination: Vector3, delta: float) -> Vector3:
+	var point := _on_floor(global_position)
+	var goal := _on_floor(destination)
+	_route_refresh -= delta
+	if _route_refresh <= 0.0 or _route_goal.distance_squared_to(goal) > 0.95 or (
+		not _route_direct and point.distance_squared_to(_route_point) < 0.0081
+	):
+		_route_refresh = 0.20 + absf(sin(phase)) * 0.08
+		_route_goal = goal
+		var boxes := _obstacle_footprints()
+		_route_point = _next_waypoint(point, goal, boxes)
+		_route_direct = _route_point.distance_squared_to(goal) < 0.00001
+	var step := (goal if _route_direct else _route_point) - point
+	step = step.normalized()
+	return Vector3(step.x, 0.0, step.y)
+
+
+func _on_floor(point: Vector3) -> Vector2:
+	return Vector2(point.x, point.z)
+
+
+func _obstacle_footprints() -> Array[Rect2]:
+	var boxes: Array[Rect2] = []
+	for obstacle in get_tree().get_nodes_in_group("arena_obstacle"):
+		for part in obstacle.get_children():
+			var shape_node := part as CollisionShape3D
+			if shape_node == null or shape_node.disabled or not shape_node.shape is BoxShape3D:
+				continue
+			var half := (shape_node.shape as BoxShape3D).size * 0.5
+			var basis := shape_node.global_basis
+			var half_x := half.dot(Vector3(absf(basis.x.x), absf(basis.y.x), absf(basis.z.x)))
+			var half_z := half.dot(Vector3(absf(basis.x.z), absf(basis.y.z), absf(basis.z.z)))
+			var extent := Vector2(half_x, half_z) + Vector2.ONE * ROUTE_CLEARANCE
+			var at := _on_floor(shape_node.global_position)
+			boxes.append(Rect2(at - extent, extent * 2.0))
+	return boxes
+
+
+func _next_waypoint(start: Vector2, destination: Vector2, boxes: Array[Rect2]) -> Vector2:
+	var goal := destination
+	for box in boxes:
+		if box.has_point(start):
+			return _exit_footprint(start, box)
+		if box.has_point(goal):
+			goal = _exit_footprint(goal, box)
+	if _clear_segment(start, goal, boxes):
+		return goal
+	# For a few static props, a small visibility graph is cheaper than rebuilding a navmesh.
+	var nodes: Array[Vector2] = [start, goal]
+	for box in boxes:
+		var apron := box.grow(0.16)
+		nodes.append_array([apron.position, Vector2(apron.end.x, apron.position.y),
+			apron.end, Vector2(apron.position.x, apron.end.y)])
+	var distances := PackedFloat32Array()
+	var settled := PackedByteArray()
+	var previous := PackedInt32Array()
+	distances.resize(nodes.size())
+	distances.fill(INF)
+	distances[0] = 0.0
+	settled.resize(nodes.size())
+	previous.resize(nodes.size())
+	previous.fill(-1)
+	for _index in nodes.size():
+		var nearest := -1
+		var best := INF
+		for position in nodes.size():
+			if settled[position] == 0 and distances[position] < best:
+				nearest = position
+				best = distances[position]
+		if nearest < 0 or nearest == 1:
+			break
+		settled[nearest] = 1
+		for candidate in range(1, nodes.size()):
+			if settled[candidate] != 0:
+				continue
+			var cost := best + nodes[nearest].distance_to(nodes[candidate])
+			if cost + 0.02 < distances[candidate] and _clear_segment(nodes[nearest], nodes[candidate], boxes):
+				distances[candidate] = cost
+				previous[candidate] = nearest
+	if previous[1] < 0:
+		return start
+	var first := 1
+	while previous[first] > 0:
+		first = previous[first]
+	return nodes[first]
+
+
+func _exit_footprint(point: Vector2, rect: Rect2) -> Vector2:
+	var options: Array[Vector2] = [
+		Vector2(rect.position.x - 0.12, point.y), Vector2(rect.end.x + 0.12, point.y),
+		Vector2(point.x, rect.position.y - 0.12), Vector2(point.x, rect.end.y + 0.12),
+	]
+	var nearest := options[0]
+	for exit_point in options:
+		if exit_point.distance_squared_to(point) < nearest.distance_squared_to(point):
+			nearest = exit_point
+	return nearest
+
+
+func _clear_segment(start: Vector2, finish: Vector2, boxes: Array[Rect2]) -> bool:
+	for box in boxes:
+		if box.has_point(start) or box.has_point(finish):
+			return false
+		var top_right := Vector2(box.end.x, box.position.y)
+		var bottom_left := Vector2(box.position.x, box.end.y)
+		if (Geometry2D.segment_intersects_segment(start, finish, box.position, top_right) != null
+			or Geometry2D.segment_intersects_segment(start, finish, top_right, box.end) != null
+			or Geometry2D.segment_intersects_segment(start, finish, box.end, bottom_left) != null
+			or Geometry2D.segment_intersects_segment(start, finish, bottom_left, box.position) != null):
+			return false
+	return true
 
 
 func _shoot() -> void:

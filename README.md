@@ -1,6 +1,6 @@
 # Parallax Forge — RogueLiteGame
 
-A native third-person 3D action roguelite prototype, made with Godot and original low-poly geometry. The closer shoulder view, ink-dark stone, ember lights and teal blade begin a graphic fantasy art direction. **Two fights are playable:** clear the proving room, pick one combat boon, then face three wardens in the rematch. Dodge, parry, knock enemies back, or turn a projectile against its shooter. Win or lose, start again without relaunching.
+A native third-person 3D action roguelite prototype, made with Godot and original low-poly geometry. The closer shoulder view, ink-dark stone, ember lights and teal blade begin a graphic fantasy art direction. **Two fights are playable:** clear Ember Threshold, pick one combat boon, then face three wardens at the Twin Relays. Dodge, parry, knock enemies back, or turn a projectile against its shooter. Win or lose, start again without relaunching.
 
 ## Play on Windows or Linux
 
@@ -25,6 +25,12 @@ A native third-person 3D action roguelite prototype, made with Godot and origina
 ## This playtest pass
 
 Footwork is faster, a dodge bursts off the line then settles, and movement comes back during strike recovery without letting you cancel into instant repeat attacks. Melee enemies plant, wind up, step into the swing and recover. Only contact gives the camera a small kick; a swing that misses makes a soft whoosh. Press **H** to turn camera impact motion off, or **M** to mute.
+
+## Two arena layouts
+
+**Ember Threshold** keeps sightlines open but puts a low plinth underfoot to split the approach. It blocks movement, not bolts. **Twin Relays** adds two waist-high screens on the flanks that can catch incoming or reflected bolts. Move around a relay for a fresh angle; the wardens can reposition rather than relying on a static arena.
+
+The player uses a new procedural pose pass: posed feet and knees while moving, a braced guard and parry reaction, a tucked roll, and more distinct light and heavy swings. This preserves the existing attack timing, parry recovery and dodge window.
 
 ## Evidence and limitations
 
