@@ -6,6 +6,7 @@ A native Godot 4 isometric 3D action roguelite in an original low-poly sci-fi fa
 
 ## Start here
 
+- [DESIGN.md](DESIGN.md): the full original game design and gameplay vision.
 - [PLAN.md](PLAN.md): milestone order, combat scope, and acceptance gates.
 - [AGENTS.md](AGENTS.md): file ownership, integration rules, and how to hand off work.
 
