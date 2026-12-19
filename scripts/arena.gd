@@ -21,6 +21,8 @@ var _camera: Node3D
 var _pause_panel: PanelContainer
 var _reticle: Label
 var _paused: bool = false
+var _impact_freeze_ticks: int = 0
+var _impact_frozen: Array[Node] = []
 var _health: ProgressBar
 var _health_label: Label
 var _wave: Label
@@ -51,6 +53,7 @@ func choose_boon(id: StringName) -> void:
 	_start_room()
 
 func _start_room() -> void:
+	_clear_impact(false)
 	if is_instance_valid(_fighters):
 		remove_child(_fighters)
 		_fighters.queue_free()
@@ -73,6 +76,7 @@ func _start_room() -> void:
 	_camera.call("set_active", true)
 	player.connect("died", _on_player_died)
 	player.connect("feedback", _show_cue)
+	player.connect("impact", _on_contact)
 	if room_index == 1:
 		_spawn_enemy(Vector3(-3.35, 0.0, -2.4), false)
 		_spawn_enemy(Vector3(4.5, 0.0, -3.75), true)
@@ -92,6 +96,7 @@ func _spawn_enemy(pos: Vector3, is_ranged: bool) -> void:
 	enemy.position = pos
 	_fighters.add_child(enemy)
 	enemy.connect("died", _on_enemy_died)
+	enemy.connect("impact", _on_contact)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
@@ -99,6 +104,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE) and _paused:
 		_toggle_pause()
 		get_viewport().set_input_as_handled()
+		return
+	if event.physical_keycode == KEY_H:
+		var movement := not bool(_camera.get("impact_motion_enabled"))
+		_camera.set("impact_motion_enabled", movement)
+		_show_cue("Camera impact on" if movement else "Camera impact off")
 		return
 	if event.physical_keycode == KEY_M:
 		_audio.set("enabled", not bool(_audio.get("enabled")))
@@ -123,6 +133,36 @@ func _process(delta: float) -> void:
 	_cue_clock = maxf(0.0, _cue_clock - delta)
 	_callout.modulate.a = minf(_cue_clock * 3.0, 1.0)
 
+func _physics_process(_delta: float) -> void:
+	if _impact_freeze_ticks > 0:
+		_impact_freeze_ticks -= 1
+		if _impact_freeze_ticks == 0:
+			_clear_impact(phase == "FIGHT" and not _paused)
+
+func _clear_impact(restore: bool) -> void:
+	if restore:
+		for actor in _impact_frozen:
+			if is_instance_valid(actor) and not actor.is_queued_for_deletion():
+				actor.set_physics_process(true)
+	_impact_frozen.clear()
+	_impact_freeze_ticks = 0
+
+func _on_contact(cue: String, strength: float) -> void:
+	if phase != "FIGHT" or _paused:
+		return
+	_audio.call("play_cue", cue)
+	if cue == "MELEE MISS":
+		return
+	_camera.call("add_impact", strength)
+	# Pause simulation for ~33 ms on real heavy contacts. Camera and input stay live.
+	if strength >= 0.62 and _impact_freeze_ticks == 0:
+		_impact_freeze_ticks = 3
+		var actors := _fighters.get_children() + get_tree().get_nodes_in_group("bolts")
+		for actor in actors:
+			if actor.is_physics_processing() and not actor.is_queued_for_deletion():
+				actor.set_physics_process(false)
+				_impact_frozen.append(actor)
+
 func _on_enemy_died() -> void:
 	_active = maxi(0, _active - 1)
 	if _active == 0 and phase == "FIGHT":
@@ -140,6 +180,7 @@ func _on_player_died() -> void:
 func _toggle_pause() -> void:
 	if phase != "FIGHT":
 		return
+	_clear_impact(true)
 	_paused = not _paused
 	player.set_physics_process(not _paused)
 	for foe in get_tree().get_nodes_in_group("enemies"):
@@ -157,6 +198,7 @@ func _clear_bolts() -> void:
 		bolt.queue_free()
 
 func _finish(new_phase: String, heading: String, detail: String) -> void:
+	_clear_impact(false)
 	phase = new_phase
 	_camera.call("set_active", false)
 	_reticle.hide()
@@ -324,7 +366,7 @@ func _build_hud() -> void:
 	var controls := VBoxContainer.new()
 	footer.add_child(controls)
 	controls.add_child(_label("WASD Move   ·   Mouse Look   ·   LMB Strike   ·   RMB Parry / Hold Guard   ·   F Heavy   ·   Space Dodge   ·   E Push",15,Color("#e6f1ff")))
-	controls.add_child(_label("PAD   Sticks Move/Look  ·  X/Y Light/Heavy  ·  LB Parry/Guard  ·  A Dodge  ·  B Push    |    Esc Pause  ·  R Restart  ·  M Sound",13,Color("#a5bfd9")))
+	controls.add_child(_label("PAD   Sticks Move/Look  ·  X/Y Light/Heavy  ·  LB Parry/Guard  ·  A Dodge  ·  B Push    |    Esc Pause  ·  R Restart  ·  M Sound  ·  H Camera Impact",13,Color("#a5bfd9")))
 	_callout = _label("",18,AMBER)
 	screen.add_child(_callout)
 	_callout.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)

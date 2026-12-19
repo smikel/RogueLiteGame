@@ -3,7 +3,7 @@ extends Node
 const SAMPLE_RATE := 22050
 const VOICE_LIMIT := 3
 const CUE_GAIN_DB := -7.0
-const PRIORITY := {"guard": 1, "hit": 2, "parry": 3, "reflect": 3, "win": 4, "loss": 4}
+const PRIORITY := {"guard": 1, "hit": 2, "parry": 3, "reflect": 3, "win": 4, "loss": 4, "whiff": 1, "steel": 3, "thump": 3}
 
 var enabled: bool = true:
 	set(value):
@@ -23,7 +23,7 @@ var _sequence := 0
 func _ready() -> void:
 	# Tonal success cues are higher and more open; blocked/hit are short and low.
 	_clips["guard"] = _make_clip([[0.0, 0.13, 265.0, 187.0, 0.16, 0.23, 0.13]])
-	_clips["hit"] = _make_clip([[0.0, 0.15, 147.0, 67.0, 0.23, 0.14, 0.23]])
+	_clips["hit"] = _make_clip([[0.0, 0.17, 145.0, 49.0, 0.29, 0.25, 0.23], [0.0, 0.078, 470.0, 168.0, 0.09, 0.17, 0.28]])
 	_clips["parry"] = _make_clip([
 		[0.0, 0.24, 744.0, 636.0, 0.18, 0.35, 0.02],
 		[0.024, 0.19, 1130.0, 1030.0, 0.075, 0.15, 0.0],
@@ -31,6 +31,15 @@ func _ready() -> void:
 	_clips["reflect"] = _make_clip([
 		[0.0, 0.21, 392.0, 990.0, 0.18, 0.23, 0.11],
 		[0.10, 0.20, 987.77, 1174.66, 0.095, 0.12, 0.0],
+	])
+	_clips["whiff"] = _make_clip([[0.0, 0.14, 510.0, 148.0, 0.058, 0.18, 0.82]])
+	_clips["steel"] = _make_clip([
+		[0.0, 0.20, 1150.0, 690.0, 0.17, 0.50, 0.09],
+		[0.0, 0.11, 220.0, 93.0, 0.12, 0.21, 0.22],
+	])
+	_clips["thump"] = _make_clip([
+		[0.0, 0.17, 137.0, 47.0, 0.29, 0.28, 0.21],
+		[0.0, 0.075, 475.0, 165.0, 0.09, 0.17, 0.28],
 	])
 	_clips["win"] = _make_clip([
 		[0.0, 0.23, 392.0, 392.0, 0.15, 0.13, 0.0],
@@ -79,12 +88,18 @@ func play_cue(cue: String) -> void:
 
 func _cue_key(cue: String) -> String:
 	var label := cue.strip_edges().to_upper()
-	if label.begins_with("HIT"):
+	if label.begins_with("HIT") or label == "MELEE HIT":
 		return "hit"
 	match label:
-		"GUARD", "GUARDED", "BLOCK", "BLOCKED":
+		"MELEE MISS":
+			return "whiff"
+		"HEAVY CONTACT", "PUSH CONTACT":
+			return "thump"
+		"BLADE CONTACT":
+			return "steel"
+		"GUARD", "GUARDED", "BLOCK", "BLOCKED", "MELEE BLOCK":
 			return "guard"
-		"PARRY", "PARRIED":
+		"PARRY", "PARRIED", "MELEE PARRY":
 			return "parry"
 		"BOLT RETURNED", "REFLECTED":
 			return "reflect"
@@ -93,6 +108,13 @@ func _cue_key(cue: String) -> String:
 		"LOST", "DEFEAT", "RUN ENDED":
 			return "loss"
 	return ""
+
+
+func _exit_tree() -> void:
+	for voice in _voices:
+		if is_instance_valid(voice):
+			voice.stop()
+			voice.stream = null
 
 
 func _choose_voice(key: String) -> int:

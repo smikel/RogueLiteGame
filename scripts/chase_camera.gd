@@ -20,6 +20,9 @@ var yaw := 0.0
 var pitch := PITCH_DEFAULT
 var target: Node3D
 var active := false
+var impact_strength: float = 0.0
+var impact_motion_enabled: bool = true
+var _impact_age: float = 0.0
 
 var _focus := Vector3.ZERO
 var _length := 0.0
@@ -40,6 +43,8 @@ func _ready() -> void:
 
 func set_target(node: Node3D, snap: bool = true) -> void:
 	target = node
+	impact_strength = 0.0
+	_impact_age = 0.0
 	_exclude.clear()
 	if not is_instance_valid(node):
 		return
@@ -67,6 +72,13 @@ func set_active(value: bool) -> void:
 	var mode := Input.MOUSE_MODE_CAPTURED if value else Input.MOUSE_MODE_VISIBLE
 	if Input.mouse_mode != mode:
 		Input.mouse_mode = mode
+
+
+func add_impact(amount: float) -> void:
+	if not active or not impact_motion_enabled:
+		return
+	impact_strength = maxf(impact_strength, clampf(amount, 0.0, 1.0))
+	_impact_age = 0.0
 
 
 func forward() -> Vector3:
@@ -114,6 +126,8 @@ func _physics_process(delta: float) -> void:
 		if magnitude > STICK_DEADZONE:
 			var response := clampf((magnitude - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.0)
 			orbit(stick.normalized() * response * response * stick_speed * delta)
+	_impact_age += delta
+	impact_strength = maxf(0.0, impact_strength - 7.5 * delta)
 	var desired := _pivot()
 	if _focus.distance_squared_to(desired) >= 6.0:
 		_focus = desired
@@ -138,7 +152,10 @@ func _boom_direction() -> Vector3:
 
 func _apply_pose() -> void:
 	global_position = _focus + _boom_direction() * maxf(_length, 0.07)
-	look_at(_focus, Vector3.UP)
+	var nudge := Vector3.ZERO
+	if impact_motion_enabled and active:
+		nudge = Vector3.UP * (0.12 * impact_strength * cos(_impact_age * 24.0))
+	look_at(_focus + nudge, Vector3.UP)
 
 
 func _safe_length() -> float:

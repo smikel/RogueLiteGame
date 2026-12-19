@@ -22,11 +22,15 @@ A native third-person 3D action roguelite prototype, made with Godot and origina
 
 **Gravity Well** improves push knockback and cooldown. **Mirror Edge** widens the parry window and strengthens reflected bolts. **Phase Step** extends dodge protection and shortens its cooldown. Your vitality resets between fights; boons reset on a new attempt.
 
+## This playtest pass
+
+Footwork is faster, a dodge bursts off the line then settles, and movement comes back during strike recovery without letting you cancel into instant repeat attacks. Melee enemies plant, wind up, step into the swing and recover. Only contact gives the camera a small kick; a swing that misses makes a soft whoosh. Press **H** to turn camera impact motion off, or **M** to mute.
+
 ## Evidence and limitations
 
 Run `godot --headless --fixed-fps 60 --path . --script res://tests/combat_smoke.gd` from the project root. This loads the actual game entry scene, checks movement and combat timing, returns a real AI-fired projectile, drives both fights to victory through inputs, verifies defeat and fresh replays, and checks that boon selection changes actual combat timing or damage.
 
-This branch contains the source project; a portable Windows build may be provided separately. There is no browser export. No physical gamepad, rendered playthrough, low-spec frame rate, full roguelite run, permanent save or procedural rooms have been verified. Gamepad mappings are configured. Run `godot --headless --fixed-fps 60 --path . --script res://tests/third_person_smoke.gd` to check physical event mappings, camera-relative movement and anti-spam behavior using synthetic events. The arena prioritises readable patterns; combat feel and challenge tuning are still open.
+This branch contains the source project; a portable Windows build may be provided separately. There is no browser export. No physical gamepad, rendered playthrough, low-spec frame rate, full roguelite run, permanent save or procedural rooms have been verified. Gamepad mappings are configured. Run `godot --headless --fixed-fps 60 --path . --script res://tests/third_person_smoke.gd` to check physical event mappings, camera-relative movement and anti-spam behavior using synthetic events. `res://tests/impact_smoke.gd` separately checks movement speed, real hit versus miss, and contact feedback. The arena prioritises readable patterns; combat feel and challenge tuning are still open.
 
 - [DESIGN.md](DESIGN.md): complete design and long-term scope.
 - [PLAN.md](PLAN.md): build sequence and acceptance gates.

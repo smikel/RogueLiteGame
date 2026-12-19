@@ -2,11 +2,16 @@ extends CharacterBody3D
 ## A small deterministic action controller. All timestamps are physics seconds.
 signal died
 signal feedback(text: String)
+signal impact(cue: String, strength: float)
 
 const PARRY_WINDOW := 0.13
 const PARRY_WHIFF_RECOVERY := 0.26
 const ATTACK_BUFFER := 0.13
 const DODGE_BUFFER := 0.18
+const RUN_SPEED := 8.1
+const GUARD_SPEED := 3.35
+const DODGE_BURST_SPEED := 15.6
+const DODGE_EXIT_SPEED := 7.4
 
 var max_hp: int = 100
 var hp: int = 100
@@ -18,6 +23,7 @@ var attack_multiplier: float = 1.0
 var _body := Node3D.new()
 var _arm := Node3D.new()
 var _blade: MeshInstance3D
+var _feet: Array[MeshInstance3D] = []
 var _ward: MeshInstance3D
 var _ward_mat: StandardMaterial3D
 var _visor: MeshInstance3D
@@ -40,7 +46,8 @@ var _combo: int = 0
 var _chain_left: float = 0.0
 var _flash: float = 0.0
 var _tilt: float = 0.0
-var _anim_time: float = 0.0
+var _gait_phase: float = 0.0
+var _gait_blend: float = 0.0
 
 func _mat(color: Color, glow := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -89,6 +96,7 @@ func _ready() -> void:
 	for side in [-1.0, 1.0]:
 		var foot := _piece(_body, box, Vector3(float(side)*0.21,0.18,0.02), Vector3(0.27,0.34,0.43),dark)
 		foot.rotation.y = float(side)*-0.13
+		_feet.append(foot)
 	_piece(_body,_prism(7,0.37,0.52),Vector3(0,0.66,0),Vector3(1,0.57,0.85),cloth)
 	_piece(_body,_prism(6,0.49,0.32),Vector3(0,1.03,0),Vector3(1,0.44,0.75),dark)
 	_piece(_body,_prism(7,0.30,0.53),Vector3(0,1.21,0.02),Vector3(1.12,0.22,0.88),brass)
@@ -132,7 +140,7 @@ func _move_direction(camera: Camera3D, move: Vector2, ahead: Vector3) -> Vector3
 func _track_look(ahead: Vector3, dt: float) -> void:
 	var current := atan2(-facing.x, -facing.z)
 	var desired := atan2(-ahead.x, -ahead.z)
-	facing = Vector3.FORWARD.rotated(Vector3.UP, rotate_toward(current, desired, dt * 18.0))
+	facing = Vector3.FORWARD.rotated(Vector3.UP, rotate_toward(current, desired, dt * 24.0))
 
 
 func _tick_guard(dt: float) -> void:
@@ -203,15 +211,23 @@ func _physics_process(dt: float) -> void:
 			_ribbon.hide()
 			_age = 0
 	if _mode == "dodge":
-		velocity = _roll_dir * 11.7
+		# Immediate displacement earns the escape; decelerating before the
+		# vulnerable tail keeps the return to movement from feeling sticky.
+		var coast := smoothstep(0.12, _duration, _age)
+		velocity = _roll_dir * lerpf(DODGE_BURST_SPEED, DODGE_EXIT_SPEED, coast)
 	elif _mode != "free":
-		velocity = move_dir * 1.15
+		# The attack still owns its timeline and facing. Regain footwork
+		# progressively after the contact frame, not a full stop until recovery.
+		var footwork := smoothstep(_impact_at, _duration, _age)
+		var windup_speed := 1.85 if _mode == "heavy" else 2.65
+		var recovered_speed := 5.95 if _mode == "heavy" else 7.10
+		velocity = move_dir * lerpf(windup_speed, recovered_speed, footwork)
 		if _age < _impact_at and _mode != "push":
 			velocity += facing * (2.1 if _mode == "heavy" else 2.4)
 	else:
-		velocity = move_dir * (2.30 if _guard_active() else 5.65)
+		velocity = move_dir * (GUARD_SPEED if _guard_active() else RUN_SPEED)
 	move_and_slide()
-	_visual(dt, move_dir.length(), _guard_active())
+	_visual(dt, get_real_velocity().length(), _guard_active())
 
 
 func _start(action: String, move_dir: Vector3) -> void:
@@ -266,6 +282,7 @@ func _strike() -> void:
 		strain = 29
 		shove = 3.6
 		arc = 1.14
+	var contacted := false
 	for entity in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(entity) or not entity is Node3D or not entity.has_method("receive_strike") or entity.get("dead") == true:
 			continue
@@ -275,6 +292,15 @@ func _strike() -> void:
 		var direction := delta_pos / dst if dst > 0.001 else facing
 		if dst <= reach and direction.dot(facing) >= cos(arc):
 			entity.call("receive_strike",roundi(power * attack_multiplier),strain,direction,shove)
+			contacted = true
+	if contacted:
+		match _mode:
+			"heavy":
+				impact.emit("HEAVY CONTACT", 0.72)
+			"push":
+				impact.emit("PUSH CONTACT", 0.50)
+			_:
+				impact.emit("BLADE CONTACT", 0.52 if _combo == 3 else 0.36)
 
 func reflected_bolt_damage(base_damage: int) -> int:
 	return roundi(base_damage * float(boon_effects.get("reflected_damage_factor", 1.0)))
@@ -326,12 +352,25 @@ func _arc(radius: float, width: float, spread: float, color: Color) -> void:
 	_ribbon.mesh = mesh
 	_ribbon.hide()
 
-func _visual(dt: float, moving: float, guarding: bool) -> void:
-	_anim_time += dt
+func _visual(dt: float, speed: float, guarding: bool) -> void:
 	_body.rotation.y = atan2(-facing.x,-facing.z)
-	_body.position.y = sin(_anim_time*13.0)*0.035*moving
+	var gait_target := clampf(speed / RUN_SPEED, 0.0, 1.0) if _mode != "dodge" else 0.0
+	_gait_blend = move_toward(_gait_blend, gait_target, 12.0 * dt)
+	_gait_phase = fposmod(_gait_phase + dt * minf(speed, RUN_SPEED) * 2.25, TAU)
+	var local_velocity := get_real_velocity().rotated(Vector3.UP, -_body.rotation.y)
+	var stride_forward := clampf(local_velocity.z / RUN_SPEED, -1.0, 1.0)
+	var stride_side := clampf(local_velocity.x / RUN_SPEED, -1.0, 1.0)
+	for i in _feet.size():
+		var foot := _feet[i]
+		var step := _gait_phase + float(i) * PI
+		var swing := cos(step) * 0.22 * _gait_blend
+		var side := -1.0 if i == 0 else 1.0
+		foot.position = Vector3(side * 0.21 + stride_side * swing,
+			0.18 + maxf(0.0, sin(step)) * 0.09 * _gait_blend,
+			0.02 + stride_forward * swing)
+	_body.position.y = absf(sin(_gait_phase)) * 0.055 * _gait_blend
 	_tilt = move_toward(_tilt,0.0,dt*5.0)
-	_body.rotation.x = 0
+	_body.rotation.x = stride_forward * 0.10 if _mode == "free" else 0.0
 	_arm.rotation = Vector3(0,-0.18,0)
 	_ward.visible = guarding
 	var quick_guard := _guard_time > 0.0
@@ -348,17 +387,21 @@ func _visual(dt: float, moving: float, guarding: bool) -> void:
 		"push", "heavy", "light":
 			var t := _age / _duration
 			var swing_dir := -1.0 if _mode == "light" and _combo == 2 else 1.0
-			if _age < _impact_at:
-				_arm.rotation.y = lerpf(-0.18,1.55,smoothstep(0.0,_impact_at,_age)) * swing_dir
+			# Cross the target at impact rather than start the follow-through
+			# after damage has already appeared.
+			var windup_end := _impact_at * 0.56
+			var follow_end := _impact_at + (_impact_at - windup_end)
+			if _age < windup_end:
+				_arm.rotation.y = lerpf(-0.18,1.48 * swing_dir,smoothstep(0.0,windup_end,_age))
 			else:
-				var swing := smoothstep(_impact_at,_impact_at+0.09,_age)
-				var recover := smoothstep(_impact_at+0.11,_duration,_age)
-				_arm.rotation.y = lerpf(lerpf(1.55,-1.48,swing)*swing_dir,-0.18,recover)
+				var swing := smoothstep(windup_end,follow_end,_age)
+				var recover := smoothstep(follow_end,_duration,_age)
+				_arm.rotation.y = lerpf(lerpf(1.48,-1.48,swing)*swing_dir,-0.18,recover)
 			_arm.rotation.z = (0.72 if _mode == "heavy" else 0.25)*sin(t*PI)
 			_ribbon.visible = _age >= _impact_at and _age <= _impact_at+0.14
 			_ribbon.scale = Vector3.ONE * lerpf(0.82,1.0,clampf((_age-_impact_at+0.04)*8.0,0.0,1.0))
 		_:
 			if guarding:
 				_arm.rotation.y = -0.95
-	_body.rotation.z = _tilt if _mode == "dodge" else 0.0
+	_body.rotation.z = _tilt if _mode == "dodge" else stride_side * -0.12
 
