@@ -4,7 +4,7 @@ Read [DESIGN.md](DESIGN.md) for the full game vision, then [PLAN.md](PLAN.md) an
 
 ## First assignment: one integrator, no parallel edits yet
 
-From current `main`, build only milestone 1: a launchable Godot project with a fixed camera, bounded arena, camera-relative movement and a directional energy-blade strike against a dummy. Give the dummy a visible hit response and a reset. Define keyboard/mouse and gamepad controls in Godot's Input Map. Use original primitives with no external packages or downloaded assets needed.
+From current `main`, build only milestone 1: a launchable Godot project with a third-person chase camera, bounded arena, camera-relative movement and a directional energy-blade strike against a dummy. Give the dummy a visible hit response and a reset. Define keyboard/mouse and gamepad controls in Godot's Input Map. Use original primitives with no external packages or downloaded assets needed.
 
 Deliver `project.godot`, the entry and arena scenes, player and dummy, README launch and control instructions, and the result of a native smoke check. Run from a fresh checkout. Verify that facing the dummy hits it from either side, facing away misses, contact with the arena edge stays in bounds, and reset restores the dummy. Record gamepad as unverified if it cannot actually be exercised. Start milestone 2 only after the runnable checkpoint is pushed and this handoff records what was verified.
 
@@ -26,9 +26,11 @@ Deliver `project.godot`, the entry and arena scenes, player and dummy, README la
 - Update this handoff in the same change: **milestone | what is now playable | files/interfaces changed | commands and observed results | unverified items/blockers | next ticket**.
 - Keep headless checks, native playthroughs and device benchmarks separate. Don't mark exports or target hardware as verified without exercising them.
 
-## Current handoff: two-room run prototype
+## Current handoff: third-person two-room prototype
 
-The two-room source prototype lives on `review/playable-prototype`. Start with `scenes/proving_room.tscn` and `project.godot`; integration owns `scripts/arena.gd`, player combat owns `scripts/player.gd`, opponents own `scripts/enemy.gd` and `scripts/bolt.gd`, and verification owns `tests/combat_smoke.gd`. These real paths supersede the proposed paths above until a deliberate restructure.
+The two-room source prototype lives on `review/playable-prototype`. Start with `scenes/proving_room.tscn` and `project.godot`; integration owns `scripts/arena.gd` and `scripts/chase_camera.gd`, player combat owns `scripts/player.gd`, opponents own `scripts/enemy.gd` and `scripts/bolt.gd`, and verification owns `tests/combat_smoke.gd`. These real paths supersede the proposed paths above until a deliberate restructure.
+
+The current 3D shoulder camera orbits via mouse or right stick and supplies the world-space forward vector to combat. Preserve LMB strike and RMB tap parry / hold guard. A missed tap incurs recovery, and strikes accept a single late buffer rather than an unbounded queue. The updated scene has a stylised inks-and-embers pass, not finished character art.
 
 Current interface: the player exposes health/facing, `died`, `feedback(text)` and `receive_attack(damage, source_position, reflectable)`, returning `hit`, `blocked`, `parried` or `evaded`. Enemies expose `ranged`, `dead`, `died` and `receive_strike(damage, posture, direction, impulse)`. The arena owns spawn, win/loss, replay, and terminal projectile cleanup. This is the implemented first-slice contract, not yet the eventual typed hit payload.
 

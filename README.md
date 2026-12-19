@@ -1,21 +1,22 @@
 # Parallax Forge — RogueLiteGame
 
-A native isometric 3D action roguelite prototype, made with Godot and original low-poly geometry. **Two fights are playable:** clear the proving room, pick one combat boon, then face three wardens in the rematch. Dodge, parry, knock enemies back, or turn a projectile against its shooter. Win or lose, start again without relaunching.
+A native third-person 3D action roguelite prototype, made with Godot and original low-poly geometry. The closer shoulder view, ink-dark stone, ember lights and teal blade begin a graphic fantasy art direction. **Two fights are playable:** clear the proving room, pick one combat boon, then face three wardens in the rematch. Dodge, parry, knock enemies back, or turn a projectile against its shooter. Win or lose, start again without relaunching.
 
 ## Play on Windows or Linux
 
 1. Download and extract this branch or clone it. Install the standard (not .NET) [Godot 4 editor](https://godotengine.org/download/). This build was verified with **Godot 4.8 Stable**, using the **Compatibility** renderer.
 2. In Godot Project Manager choose **Import**, select the extracted `project.godot`, and open it. Press **F5**. Alternatively, from the project folder run `godot --path .` if Godot is on PATH.
-3. Try a normal fight, then try returning an amber bolt. Face its source and tap guard just before it reaches you. Holding guard blocks frontal damage but will not keep re-triggering a parry.
+3. Try a normal fight, then try returning an amber bolt. Face its source and tap right mouse just before it reaches you. A missed parry leaves a recovery gap; holding right mouse becomes a normal frontal guard. Attacks now have committed wind-up and recovery, and holding left mouse does not repeat the combo.
 
 | Action | Keyboard and mouse | Xbox-style pad |
 |---|---|---|
-| Move / aim | WASD or arrows / mouse | Left / right stick |
-| Light / heavy | Left / right click (or J / K) | X / Y |
-| Guard / timed parry | Q | LB |
+| Move / look | WASD or arrows / mouse | Left / right stick |
+| Light / heavy | Left click / F (or J / K) | X / Y |
+| Timed parry / guard | Tap / hold right click (or Q) | Tap / hold LB |
 | Dodge | Space with a move direction | A with left stick |
 | Telekinetic push | E | B |
 | Choose a boon after the first win | Click or press 1–3 | D-pad and A |
+| Pause or recapture the mouse | Esc / Resume | — |
 | Restart the two-room attempt | R | Start |
 | Toggle combat sound | M | — |
 
@@ -25,7 +26,7 @@ A native isometric 3D action roguelite prototype, made with Godot and original l
 
 Run `godot --headless --fixed-fps 60 --path . --script res://tests/combat_smoke.gd` from the project root. This loads the actual game entry scene, checks movement and combat timing, returns a real AI-fired projectile, drives both fights to victory through inputs, verifies defeat and fresh replays, and checks that boon selection changes actual combat timing or damage.
 
-This is a source project, not a standalone Windows executable or browser export. No physical gamepad, rendered playthrough, low-spec frame rate, full roguelite run, permanent save or procedural rooms have been verified. Gamepad mappings are configured. The arena prioritises readable patterns; combat feel and challenge tuning are still open.
+This branch contains the source project; a portable Windows build may be provided separately. There is no browser export. No physical gamepad, rendered playthrough, low-spec frame rate, full roguelite run, permanent save or procedural rooms have been verified. Gamepad mappings are configured. Run `godot --headless --fixed-fps 60 --path . --script res://tests/third_person_smoke.gd` to check physical event mappings, camera-relative movement and anti-spam behavior using synthetic events. The arena prioritises readable patterns; combat feel and challenge tuning are still open.
 
 - [DESIGN.md](DESIGN.md): complete design and long-term scope.
 - [PLAN.md](PLAN.md): build sequence and acceptance gates.

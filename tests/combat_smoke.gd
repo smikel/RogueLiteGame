@@ -31,10 +31,18 @@ func _set_button(action: StringName, pressed: bool) -> void:
 		held_actions[action] = pressed
 
 func _stick(prefix: String, direction: Vector3) -> void:
-	_set_button(prefix + "_left", direction.x < -0.30)
-	_set_button(prefix + "_right", direction.x > 0.30)
-	_set_button(prefix + "_up", direction.z < -0.30)
-	_set_button(prefix + "_down", direction.z > 0.30)
+	if prefix == "aim":
+		if direction.length_squared() > 0.01:
+			arena._camera.yaw = atan2(-direction.x, -direction.z)
+		return
+	var forward: Vector3 = arena._camera.forward()
+	var right := forward.cross(Vector3.UP)
+	var local_x := direction.dot(right)
+	var local_y := -direction.dot(forward)
+	_set_button("move_left", local_x < -0.30)
+	_set_button("move_right", local_x > 0.30)
+	_set_button("move_up", local_y < -0.30)
+	_set_button("move_down", local_y > 0.30)
 
 func _press(action: StringName, n: int = 2) -> void:
 	_input_action(action, true)

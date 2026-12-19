@@ -4,6 +4,7 @@ const PLAYER_SCRIPT = preload("res://scripts/player.gd")
 const ENEMY_SCRIPT = preload("res://scripts/enemy.gd")
 const BOONS = preload("res://scripts/boons.gd")
 const COMBAT_AUDIO = preload("res://scripts/combat_audio.gd")
+const CHASE = preload("res://scripts/chase_camera.gd")
 const MINT := Color("#6cf4de")
 const AMBER := Color("#ffb662")
 var player: CharacterBody3D
@@ -16,7 +17,10 @@ var _boon_buttons: Array[Button] = []
 var _fighters: Node3D
 var _active: int = 0
 var _attempt: int = 0
-var _camera: Camera3D
+var _camera: Node3D
+var _pause_panel: PanelContainer
+var _reticle: Label
+var _paused: bool = false
 var _health: ProgressBar
 var _health_label: Label
 var _wave: Label
@@ -56,13 +60,17 @@ func _start_room() -> void:
 	add_child(_fighters)
 	phase = "FIGHT"
 	_active = 2 if room_index == 1 else 3
-	_camera.make_current()
+	_paused = false
+	_pause_panel.hide()
+	_reticle.show()
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.set_script(PLAYER_SCRIPT)
 	player.set("boon_effects", BOONS.effects(active_boon))
-	player.position = Vector3(0.0, 0.0, 3.8)
+	player.position = Vector3(0.0, 0.0, 2.35)
 	_fighters.add_child(player)
+	_camera.call("set_target", player, true)
+	_camera.call("set_active", true)
 	player.connect("died", _on_player_died)
 	player.connect("feedback", _show_cue)
 	if room_index == 1:
@@ -87,6 +95,10 @@ func _spawn_enemy(pos: Vector3, is_ranged: bool) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE) and _paused:
+		_toggle_pause()
+		get_viewport().set_input_as_handled()
 		return
 	if event.physical_keycode == KEY_M:
 		_audio.set("enabled", not bool(_audio.get("enabled")))
@@ -125,6 +137,20 @@ func _on_player_died() -> void:
 	if phase == "FIGHT":
 		_finish("LOST", "SIGNAL LOST", "Try holding guard under pressure, then tap it again just before a strike or bolt.")
 
+func _toggle_pause() -> void:
+	if phase != "FIGHT":
+		return
+	_paused = not _paused
+	player.set_physics_process(not _paused)
+	for foe in get_tree().get_nodes_in_group("enemies"):
+		if not bool(foe.get("dead")):
+			foe.set_physics_process(not _paused)
+	for bolt in get_tree().get_nodes_in_group("bolts"):
+		bolt.set_physics_process(not _paused)
+	_camera.call("set_active", not _paused)
+	_reticle.visible = not _paused
+	_pause_panel.visible = _paused
+
 func _clear_bolts() -> void:
 	for bolt in get_tree().get_nodes_in_group("bolts"):
 		bolt.set_physics_process(false)
@@ -132,6 +158,8 @@ func _clear_bolts() -> void:
 
 func _finish(new_phase: String, heading: String, detail: String) -> void:
 	phase = new_phase
+	_camera.call("set_active", false)
+	_reticle.hide()
 	player.set_physics_process(false)
 	for foe in get_tree().get_nodes_in_group("enemies"):
 		foe.set_physics_process(false)
@@ -151,29 +179,32 @@ func _show_cue(value: String) -> void:
 	_cue_clock = 2.2
 
 func _build_room() -> void:
-	_camera = Camera3D.new()
-	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	_camera.size = 21.0
-	_camera.position = Vector3(0.0, 17.0, 16.0)
+	_camera = CHASE.new()
+	_camera.name = "ChaseRig"
 	add_child(_camera)
-	_camera.look_at(Vector3(0.0, 0.0, -0.35))
+	_camera.connect("pause_requested", _toggle_pause)
 	var world := WorldEnvironment.new()
 	world.environment = Environment.new()
 	world.environment.background_mode = Environment.BG_COLOR
-	world.environment.background_color = Color("#09111f")
+	world.environment.background_color = Color("#161529")
+	world.environment.fog_enabled = true
+	world.environment.fog_light_color = Color("#25213b")
+	world.environment.fog_density = 0.026
 	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	world.environment.ambient_light_color = Color("#aac7ed")
-	world.environment.ambient_light_energy = 0.71
+	world.environment.ambient_light_color = Color("#b4a8e9")
+	world.environment.ambient_light_energy = 0.57
 	add_child(world)
 	var key_light := DirectionalLight3D.new()
 	key_light.rotation_degrees = Vector3(-58.0, -28.0, 0.0)
-	key_light.light_color = Color("#d3e7ff")
-	key_light.light_energy = 1.16
+	key_light.light_color = Color("#ffdec2")
+	key_light.light_energy = 1.25
+	key_light.shadow_enabled = true
+	key_light.directional_shadow_max_distance = 32.0
 	add_child(key_light)
 	_box(Vector3(0,-0.5,0), Vector3(23,0.98,17), Color("#111c2c"))
 	for x in range(-5,6):
 		for z in range(-3,4):
-			var c := Color("#202f43") if (x + z) % 2 == 0 else Color("#1d2a3d")
+			var c := Color("#332741") if (x + z) % 2 == 0 else Color("#2b243b")
 			_box(Vector3(x*2.0,-0.09,z*2.0),Vector3(1.96,0.12,1.96),c)
 	_box(Vector3(0,-0.07,-7.0),Vector3(22.1,0.13,0.085),MINT,true)
 	_box(Vector3(0,-0.07,7.0),Vector3(22.1,0.13,0.085),MINT,true)
@@ -189,6 +220,31 @@ func _build_room() -> void:
 	for x in [-2.1, 0.0, 2.1]:
 		_box(Vector3(x,-0.03,-5.85),Vector3(1.1,0.05,0.045),AMBER,true)
 
+	# An original ink-and-ember silhouette: gate, distant columns and warm pools.
+	_box(Vector3(0.0,-0.68,-0.8),Vector3(47.0,0.32,36.0),Color("#1d172a"))
+	for column in range(-4,5):
+		var x := float(column) * 3.4
+		var height := 2.45 + float(abs(column) % 3) * 0.55
+		_box(Vector3(x, height * 0.5, -9.5),Vector3(1.0,height,1.05),Color("#29213b"))
+		_box(Vector3(x, height + 0.08, -9.5),Vector3(1.28,0.22,1.28),Color("#423156"))
+		if column % 2 != 0:
+			_box(Vector3(x,0.88,-8.91),Vector3(0.26,1.26,0.075),AMBER,true)
+			var lamp := OmniLight3D.new()
+			lamp.position = Vector3(x,1.25,-8.3)
+			lamp.light_color = Color("#ff9b5f")
+			lamp.light_energy = 1.3
+			lamp.omni_range = 4.5
+			add_child(lamp)
+	for side in [-1.0,1.0]:
+		var x := 3.2 * float(side)
+		_box(Vector3(x,2.4,-10.75),Vector3(1.7,4.8,1.6),Color("#1f1831"))
+		_box(Vector3(x,4.62,-10.7),Vector3(2.1,0.36,1.85),Color("#62405c"))
+		_box(Vector3(6.9 * float(side),0.09,-6.5),Vector3(2.1,0.16,0.15),Color("#8b6665"))
+	_box(Vector3(0.0,5.3,-10.75),Vector3(8.1,1.3,1.55),Color("#2e2442"))
+	_box(Vector3(0.0,5.92,-9.92),Vector3(6.15,0.10,0.1),AMBER,true)
+	var sigil := _box(Vector3(0.0,6.2,-10.75),Vector3(0.85,0.85,0.44),MINT,true)
+	sigil.rotation.z = PI / 4.0
+
 func _wall(at: Vector3, size: Vector3) -> void:
 	_box(at,size,Color("#344663"))
 	var body := StaticBody3D.new()
@@ -200,7 +256,7 @@ func _wall(at: Vector3, size: Vector3) -> void:
 	body.add_child(hitbox)
 	add_child(body)
 
-func _box(at: Vector3, size: Vector3, color: Color, glow: bool = false) -> void:
+func _box(at: Vector3, size: Vector3, color: Color, glow: bool = false) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -213,6 +269,7 @@ func _box(at: Vector3, size: Vector3, color: Color, glow: bool = false) -> void:
 	node.mesh = mesh
 	node.position = at
 	add_child(node)
+	return node
 
 func _label(value: String, font: int, color: Color) -> Label:
 	var label := Label.new()
@@ -266,14 +323,23 @@ func _build_hud() -> void:
 	footer.add_theme_stylebox_override("panel",_style(Color("#122038ed"),Color("#354765")))
 	var controls := VBoxContainer.new()
 	footer.add_child(controls)
-	controls.add_child(_label("WASD  Move   ·   Mouse  Aim   ·   L/R click  Light/Heavy   ·   Q  Guard/Parry   ·   Space  Dodge   ·   E  Push   ·   R  Restart   ·   M  Sound",15,Color("#e6f1ff")))
-	controls.add_child(_label("PAD   Sticks  Move/Aim   ·   X/Y  Light/Heavy   ·   LB  Guard/Parry   ·   A  Dodge   ·   B  Push   ·   Start  Restart",13,Color("#a5bfd9")))
+	controls.add_child(_label("WASD Move   ·   Mouse Look   ·   LMB Strike   ·   RMB Parry / Hold Guard   ·   F Heavy   ·   Space Dodge   ·   E Push",15,Color("#e6f1ff")))
+	controls.add_child(_label("PAD   Sticks Move/Look  ·  X/Y Light/Heavy  ·  LB Parry/Guard  ·  A Dodge  ·  B Push    |    Esc Pause  ·  R Restart  ·  M Sound",13,Color("#a5bfd9")))
 	_callout = _label("",18,AMBER)
 	screen.add_child(_callout)
 	_callout.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_callout.offset_top = -112
 	_callout.offset_bottom = -86
 	_callout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_reticle = _label("·",23,Color("#a9cfc6"))
+	screen.add_child(_reticle)
+	_reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_reticle.offset_left = -12
+	_reticle.offset_right = 12
+	_reticle.offset_top = -15
+	_reticle.offset_bottom = 15
+	_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_reticle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var center := CenterContainer.new()
 	screen.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -305,3 +371,14 @@ func _build_hud() -> void:
 	retry.text = "New attempt   [R / Start]"
 	retry.pressed.connect(reset_arena)
 	body.add_child(retry)
+	_pause_panel = PanelContainer.new()
+	center.add_child(_pause_panel)
+	_pause_panel.add_theme_stylebox_override("panel",_style(Color("#1c182ef7"),MINT))
+	var pause_body := VBoxContainer.new()
+	_pause_panel.add_child(pause_body)
+	pause_body.add_child(_label("PAUSED",32,MINT))
+	var resume := Button.new()
+	resume.text = "Resume  [Esc]"
+	resume.pressed.connect(_toggle_pause)
+	pause_body.add_child(resume)
+	_pause_panel.hide()

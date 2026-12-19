@@ -1,5 +1,7 @@
 # RogueLiteGame design brief
 
+**Current direction after the first playtest:** Use a third-person shoulder/chase camera in the spirit of Sekiro, Jedi and Lies of P, with original bold, stylised colour and lighting inspired by Hades. Left mouse attacks, right mouse parries (hold for guard), and misses/attack recovery should make spam a losing habit. This supersedes the fixed-isometric camera recommendation in the original brief below; its combat, run and progression ideas still stand.
+
 **Godot 4 with lightweight 3D graphics and a fixed isometric camera would be my recommendation.** It would allow you to combine the speed and replayability of Hades with the precision melee combat of Lies of P and the freedom of Jedi Knight, without requiring a powerful gaming PC.
 
 The key is to invest development effort in combat responsiveness, enemy behaviour and build variety rather than graphical fidelity.
