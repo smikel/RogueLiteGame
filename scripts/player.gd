@@ -7,6 +7,7 @@ var max_hp: int = 100
 var hp: int = 100
 var dead: bool = false
 var facing: Vector3 = Vector3.FORWARD
+var boon_effects: Dictionary = {}
 var attack_multiplier: float = 1.0
 
 var _body := Node3D.new()
@@ -135,7 +136,7 @@ func _physics_process(dt: float) -> void:
 		_guard_time = 0
 		_parry_spent = true
 	elif not _guard_held and _mode == "free":
-		_guard_time = 0.15
+		_guard_time = 0.15 + float(boon_effects.get("parry_window_bonus", 0.0))
 		_parry_spent = false
 	_guard_held = guarding
 	_buffer_left = maxf(0.0, _buffer_left - dt)
@@ -189,11 +190,11 @@ func _start(action: String, move_dir: Vector3) -> void:
 		"dodge":
 			_roll_dir = move_dir.normalized() if move_dir.length_squared() > 0.04 else facing
 			_duration = 0.31
-			_roll_cd = 0.48
+			_roll_cd = 0.48 * float(boon_effects.get("dodge_cooldown_factor", 1.0))
 		"push":
 			_duration = 0.44
 			_impact_at = 0.14
-			_push_cd = 2.1
+			_push_cd = 2.1 * float(boon_effects.get("push_cooldown_factor", 1.0))
 			_arc(3.9, 0.55, 1.05, Color("#b790ff"))
 		"heavy":
 			_duration = 0.58
@@ -216,7 +217,7 @@ func _strike() -> void:
 		reach = 3.9
 		power = 4
 		strain = 17
-		shove = 8.8
+		shove = 8.8 * float(boon_effects.get("push_impulse_factor", 1.0))
 		arc = 1.05
 	elif _mode == "heavy":
 		reach = 2.5
@@ -234,8 +235,11 @@ func _strike() -> void:
 		if dst <= reach and direction.dot(facing) >= cos(arc):
 			entity.call("receive_strike",roundi(power * attack_multiplier),strain,direction,shove)
 
+func reflected_bolt_damage(base_damage: int) -> int:
+	return roundi(base_damage * float(boon_effects.get("reflected_damage_factor", 1.0)))
+
 func receive_attack(damage: int, source: Vector3, reflectable: bool = false) -> String:
-	if dead or (_mode == "dodge" and _age < 0.22):
+	if dead or (_mode == "dodge" and _age < 0.22 + float(boon_effects.get("dodge_evade_bonus", 0.0))):
 		return "evaded"
 	var direction := source-global_position
 	direction.y = 0

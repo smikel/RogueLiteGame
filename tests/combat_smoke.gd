@@ -7,6 +7,7 @@ var arena
 var failures: Array[String] = []
 var passed := 0
 var held_actions: Dictionary = {}
+const BOONS = preload("res://scripts/boons.gd")
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -71,6 +72,7 @@ func _run() -> void:
 	arena = scene.instantiate()
 	root.add_child(arena)
 	current_scene = arena
+	arena._audio.enabled = false # Fixed-fps simulation is faster than the audio clock.
 	await _ticks(6)
 	if not _check(arena.get("player") is CharacterBody3D, "main scene spawns player"):
 		_finish()
@@ -178,6 +180,59 @@ func _run() -> void:
 	_set_button("light", false)
 	await _ticks(5)
 	_check(_alive_enemies().is_empty() and arena.phase == "WON", "movement, aiming and light attacks defeat both live AIs and win")
+	_check(arena._boon_buttons.size() == 3 and arena._boon_row.visible, "first win makes three genuine boon choices visible")
+	arena._boon_buttons[1].pressed.emit()
+	await _ticks(5)
+	player = arena.player
+	_check(arena.phase == "FIGHT" and arena.room_index == 2 and _alive_enemies().size() == 3, "Mirror Edge opens the three-warden rematch")
+	_check(arena.active_boon == &"mirror_edge" and player.hp == player.max_hp, "choice and refreshed vitality reach the rematch")
+	_check(player.reflected_bolt_damage(25) == 40, "Mirror Edge raises actual reflected damage from 25 to 40")
+	for foe in _alive_enemies():
+		foe.set_physics_process(false)
+	_input_action("guard", true)
+	await _ticks(11)
+	_check(player.receive_attack(7, player.global_position + player.facing, true) == "parried", "Mirror Edge extends the usable parry window")
+	_input_action("guard", false)
+	for foe in _alive_enemies():
+		foe.set_physics_process(true)
+	for frame in range(2000):
+		if arena.phase != "FIGHT":
+			break
+		var nearest = null
+		var best := INF
+		for foe in _alive_enemies():
+			var dist: float = foe.global_position.distance_to(player.global_position)
+			if dist < best:
+				best = dist
+				nearest = foe
+		if nearest != null:
+			var heading: Vector3 = (nearest.global_position - player.global_position).normalized()
+			_stick("aim", heading)
+			_stick("move", heading if best > 1.15 else Vector3.ZERO)
+			_set_button("light", best < 1.90 and frame % 12 == 0)
+			_set_button("heavy", best < 2.25 and frame % 60 == 13)
+			_set_button("push", best < 3.4 and frame % 127 == 15)
+		await physics_frame
+	_stick("aim", Vector3.ZERO)
+	_stick("move", Vector3.ZERO)
+	_set_button("light", false)
+	_set_button("heavy", false)
+	_set_button("push", false)
+	await _ticks(3)
+	_check(arena.phase == "WON" and not arena._boon_row.visible, "input-driven rematch victory ends the run instead of reopening the reward")
+	_check(not player.is_physics_processing() and get_nodes_in_group("bolts").is_empty(), "terminal state freezes action and clears bolts")
 	await _press("restart")
-	_check(arena.phase == "FIGHT" and _alive_enemies().size() == foes.size() and not arena.player.dead, "restart input after victory creates another playable fight")
+	_check(arena.phase == "FIGHT" and arena.room_index == 1 and arena.active_boon == &"" and _alive_enemies().size() == foes.size() and not arena.player.dead, "restart starts a fresh first room with no persistent boon")
+	var fresh = arena.player
+	fresh.boon_effects = BOONS.effects(&"phase_step")
+	_input_action("dodge", true)
+	await _ticks(15)
+	_check(fresh.receive_attack(7, fresh.global_position + fresh.facing, false) == "evaded", "Phase Step protects at the late roll boundary")
+	_input_action("dodge", false)
+	await _ticks(36)
+	fresh.boon_effects = BOONS.effects(&"gravity_well")
+	_input_action("push", true)
+	await _ticks(2)
+	_check(fresh._push_cd > 1.1 and fresh._push_cd <= 1.26, "Gravity Well applies its shorter push cooldown")
+	_input_action("push", false)
 	_finish()

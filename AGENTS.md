@@ -26,12 +26,12 @@ Deliver `project.godot`, the entry and arena scenes, player and dummy, README la
 - Update this handoff in the same change: **milestone | what is now playable | files/interfaces changed | commands and observed results | unverified items/blockers | next ticket**.
 - Keep headless checks, native playthroughs and device benchmarks separate. Don't mark exports or target hardware as verified without exercising them.
 
-## Current handoff: playable proving room
+## Current handoff: two-room run prototype
 
-The source prototype lives on `review/playable-prototype`. Start with `scenes/proving_room.tscn` and `project.godot`; integration owns `scripts/arena.gd`, player combat owns `scripts/player.gd`, opponents own `scripts/enemy.gd` and `scripts/bolt.gd`, and verification owns `tests/combat_smoke.gd`. These real paths supersede the proposed paths above until a deliberate restructure.
+The two-room source prototype lives on `review/playable-prototype`. Start with `scenes/proving_room.tscn` and `project.godot`; integration owns `scripts/arena.gd`, player combat owns `scripts/player.gd`, opponents own `scripts/enemy.gd` and `scripts/bolt.gd`, and verification owns `tests/combat_smoke.gd`. These real paths supersede the proposed paths above until a deliberate restructure.
 
 Current interface: the player exposes health/facing, `died`, `feedback(text)` and `receive_attack(damage, source_position, reflectable)`, returning `hit`, `blocked`, `parried` or `evaded`. Enemies expose `ranged`, `dead`, `died` and `receive_strike(damage, posture, direction, impulse)`. The arena owns spawn, win/loss, replay, and terminal projectile cleanup. This is the implemented first-slice contract, not yet the eventual typed hit payload.
 
-Verified with the native engine in headless mode using the README command. It checks movement, block/parry/roll timing, an AI-fired bolt returning damage, a full input-driven victory, a defeat, and replay after each. No physical controller, rendered playthrough, desktop export or low-spec benchmark was verified.
+Verified with the native engine in headless mode using the README command. It checks movement, block/parry/roll timing, an AI-fired bolt returning damage, a full input-driven victory, a defeat, and replay after each. The expanded smoke verifies actual input-driven victory in both encounters and checks boon effects. Audio is synthesized in `scripts/combat_audio.gd`, and `scripts/boons.gd` owns the upgrade catalogue. No physical controller, rendered playthrough, Windows runtime or low-spec benchmark has been verified.
 
-**Next ticket:** run a visual and physical-controller playtest, tune telegraph readability and the risk/reward difference between guarding, parrying and attacking, then add a single environmental interaction or a first reward choice. Do not label this one-room prototype a full run.
+**Next ticket:** run a visual and physical-controller playtest, tune telegraph readability and the risk/reward difference between guarding, parrying and attacking, then add one interactive hazard or movable object before procedural rooms. One reward choice between two fights is already implemented. Do not label this one-room prototype a full run.

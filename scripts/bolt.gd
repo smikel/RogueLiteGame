@@ -61,7 +61,8 @@ func _physics_process(delta: float) -> void:
 					nearest_dist = distance
 					nearest = enemy
 		if nearest != null:
-			nearest.call("receive_strike", 25, 40, heading, 4.0)
+			var damage := int(player.call("reflected_bolt_damage", 25)) if player.has_method("reflected_bolt_damage") else 25
+			nearest.call("receive_strike", damage, 40, heading, 4.0)
 			_finish()
 			return
 	global_position = finish

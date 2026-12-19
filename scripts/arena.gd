@@ -2,10 +2,17 @@ extends Node3D
 
 const PLAYER_SCRIPT = preload("res://scripts/player.gd")
 const ENEMY_SCRIPT = preload("res://scripts/enemy.gd")
+const BOONS = preload("res://scripts/boons.gd")
+const COMBAT_AUDIO = preload("res://scripts/combat_audio.gd")
 const MINT := Color("#6cf4de")
 const AMBER := Color("#ffb662")
 var player: CharacterBody3D
 var phase: String = "FIGHT"
+var room_index: int = 1
+var active_boon: StringName = &""
+var _audio: Node
+var _boon_row: VBoxContainer
+var _boon_buttons: Array[Button] = []
 var _fighters: Node3D
 var _active: int = 0
 var _attempt: int = 0
@@ -20,11 +27,26 @@ var _end_title: Label
 var _end_body: Label
 
 func _ready() -> void:
+	_audio = COMBAT_AUDIO.new()
+	add_child(_audio)
 	_build_room()
 	_build_hud()
 	reset_arena()
 
 func reset_arena() -> void:
+	room_index = 1
+	active_boon = &""
+	_attempt += 1
+	_start_room()
+
+func choose_boon(id: StringName) -> void:
+	if phase != "WON" or room_index != 1 or not BOONS.has(id):
+		return
+	active_boon = id
+	room_index = 2
+	_start_room()
+
+func _start_room() -> void:
 	if is_instance_valid(_fighters):
 		remove_child(_fighters)
 		_fighters.queue_free()
@@ -32,21 +54,26 @@ func reset_arena() -> void:
 	_fighters = Node3D.new()
 	_fighters.name = "Fighters"
 	add_child(_fighters)
-	_attempt += 1
 	phase = "FIGHT"
-	_active = 2
+	_active = 2 if room_index == 1 else 3
 	_camera.make_current()
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.set_script(PLAYER_SCRIPT)
+	player.set("boon_effects", BOONS.effects(active_boon))
 	player.position = Vector3(0.0, 0.0, 3.8)
 	_fighters.add_child(player)
 	player.connect("died", _on_player_died)
 	player.connect("feedback", _show_cue)
-	_spawn_enemy(Vector3(-3.35, 0.0, -2.4), false)
-	_spawn_enemy(Vector3(4.5, 0.0, -3.75), true)
+	if room_index == 1:
+		_spawn_enemy(Vector3(-3.35, 0.0, -2.4), false)
+		_spawn_enemy(Vector3(4.5, 0.0, -3.75), true)
+	else:
+		_spawn_enemy(Vector3(-4.5, 0.0, -2.5), false)
+		_spawn_enemy(Vector3(4.0, 0.0, -1.8), false)
+		_spawn_enemy(Vector3(0.0, 0.0, -5.0), true)
 	_end_panel.hide()
-	_show_cue("Read the wind-up. Parry just before impact.")
+	_show_cue("Read the wind-up. Parry just before impact." if room_index == 1 else "Rematch: your vitality is restored. Try your new boon.")
 
 func _spawn_enemy(pos: Vector3, is_ranged: bool) -> void:
 	var enemy := CharacterBody3D.new()
@@ -58,6 +85,18 @@ func _spawn_enemy(pos: Vector3, is_ranged: bool) -> void:
 	_fighters.add_child(enemy)
 	enemy.connect("died", _on_enemy_died)
 
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.physical_keycode == KEY_M:
+		_audio.set("enabled", not bool(_audio.get("enabled")))
+		_show_cue("Sound on" if bool(_audio.get("enabled")) else "Sound muted")
+		return
+	if phase == "WON" and room_index == 1:
+		var index := int(event.physical_keycode) - int(KEY_1)
+		if index >= 0 and index < _boon_buttons.size():
+			_boon_buttons[index].pressed.emit()
+
 func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("restart"):
 		reset_arena()
@@ -68,14 +107,17 @@ func _process(delta: float) -> void:
 	_health.max_value = maximum
 	_health.value = life
 	_health_label.text = "VITALITY   %d / %d" % [life, maximum]
-	_wave.text = "PROVING ROOM  /  %02d WARDENS LEFT   ·   ATTEMPT %02d" % [_active, _attempt]
+	_wave.text = "ROOM %d / 2   ·   %02d WARDENS LEFT   ·   ATTEMPT %02d" % [room_index, _active, _attempt]
 	_cue_clock = maxf(0.0, _cue_clock - delta)
 	_callout.modulate.a = minf(_cue_clock * 3.0, 1.0)
 
 func _on_enemy_died() -> void:
 	_active = maxi(0, _active - 1)
 	if _active == 0 and phase == "FIGHT":
-		_finish("WON", "ROOM CLEARED", "Both wardens are down. Try a cleaner run, or finish one with a reflected bolt.")
+		if room_index == 1:
+			_finish("WON", "ROOM CLEARED", "Choose a boon for the rematch. Your vitality will be restored.")
+		else:
+			_finish("WON", "FORGE MASTERED", "All five wardens defeated. Start a new attempt to try a different boon.")
 	elif phase == "FIGHT":
 		_show_cue("One warden remains.")
 
@@ -97,9 +139,14 @@ func _finish(new_phase: String, heading: String, detail: String) -> void:
 	_end_title.text = heading
 	_end_title.add_theme_color_override("font_color", MINT if new_phase == "WON" else AMBER)
 	_end_body.text = detail
+	_boon_row.visible = new_phase == "WON" and room_index == 1
 	_end_panel.show()
+	if _boon_row.visible:
+		_boon_buttons[0].grab_focus()
+	_audio.call("play_cue", new_phase)
 
 func _show_cue(value: String) -> void:
+	_audio.call("play_cue", value)
 	_callout.text = value
 	_cue_clock = 2.2
 
@@ -219,7 +266,7 @@ func _build_hud() -> void:
 	footer.add_theme_stylebox_override("panel",_style(Color("#122038ed"),Color("#354765")))
 	var controls := VBoxContainer.new()
 	footer.add_child(controls)
-	controls.add_child(_label("WASD  Move   ·   Mouse  Aim   ·   L/R click  Light/Heavy   ·   Q  Guard/Parry   ·   Space  Dodge   ·   E  Push   ·   R  Restart",15,Color("#e6f1ff")))
+	controls.add_child(_label("WASD  Move   ·   Mouse  Aim   ·   L/R click  Light/Heavy   ·   Q  Guard/Parry   ·   Space  Dodge   ·   E  Push   ·   R  Restart   ·   M  Sound",15,Color("#e6f1ff")))
 	controls.add_child(_label("PAD   Sticks  Move/Aim   ·   X/Y  Light/Heavy   ·   LB  Guard/Parry   ·   A  Dodge   ·   B  Push   ·   Start  Restart",13,Color("#a5bfd9")))
 	_callout = _label("",18,AMBER)
 	screen.add_child(_callout)
@@ -244,7 +291,17 @@ func _build_hud() -> void:
 	_end_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_end_body.custom_minimum_size.x = 420
 	body.add_child(_end_body)
+	_boon_row = VBoxContainer.new()
+	_boon_row.add_theme_constant_override("separation", 7)
+	body.add_child(_boon_row)
+	for choice in BOONS.choices():
+		var option := Button.new()
+		option.text = "%d. %s\n%s" % [_boon_buttons.size() + 1, choice["title"], choice["description"]]
+		option.custom_minimum_size = Vector2(560, 48)
+		option.pressed.connect(choose_boon.bind(choice["id"]))
+		_boon_row.add_child(option)
+		_boon_buttons.append(option)
 	var retry := Button.new()
-	retry.text = "Replay   [R / Start]"
+	retry.text = "New attempt   [R / Start]"
 	retry.pressed.connect(reset_arena)
 	body.add_child(retry)

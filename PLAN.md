@@ -1,6 +1,6 @@
 # RogueLiteGame: Make one fight worth replaying
 
-**Status:** First playable combat room on `review/playable-prototype`. Native headless combat and replay checked; visual playtest and hardware targets are still pending. Target native Windows/Linux, Godot 4, Compatibility renderer, typed GDScript, fixed isometric 3D and original low-poly sci-fi fantasy. The appeal is turning defence into offence: parry a blade to open a heavy strike, or send a ranged bolt back while another enemy closes in. Use the supplied games as feel references, not assets, names or story.
+**Status:** Two playable encounters with a first boon choice on `review/playable-prototype`. Native headless combat and replay checked; visual playtest and hardware targets are still pending. Target native Windows/Linux, Godot 4, Compatibility renderer, typed GDScript, fixed isometric 3D and original low-poly sci-fi fantasy. The appeal is turning defence into offence: parry a blade to open a heavy strike, or send a ranged bolt back while another enemy closes in. Use the supplied games as feel references, not assets, names or story.
 
 [DESIGN.md](DESIGN.md) is the full design brief. This plan orders the work; it does not remove features from the design.
 
