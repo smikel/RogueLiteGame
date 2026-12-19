@@ -1,6 +1,6 @@
 # Working on the proving room
 
-Read [PLAN.md](PLAN.md) and the current handoff first. The paths and commands below are proposed until a runnable commit verifies them.
+Read [DESIGN.md](DESIGN.md) for the full game vision, then [PLAN.md](PLAN.md) and the current handoff for what to build next. The paths and commands below are proposed until a runnable commit verifies them.
 
 ## First assignment: one integrator, no parallel edits yet
 
