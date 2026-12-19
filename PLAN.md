@@ -1,6 +1,6 @@
 # RogueLiteGame: Make one fight worth replaying
 
-**Status:** Two playable encounters with a first boon choice on `review/playable-prototype`. Native headless combat and replay checked; visual playtest and hardware targets are still pending. Target native Windows/Linux, Godot 4, Compatibility renderer, typed GDScript, third-person chase camera and original low-poly sci-fi fantasy. The appeal is turning defence into offence: parry a blade to open a heavy strike, or send a ranged bolt back while another enemy closes in. Use the supplied games as feel references, not assets, names or story.
+**Status:** Three playable encounters, including an initial reward choice, telekinetic props and the Forge Warden on `review/playable-prototype`. Native headless combat and replay checked; visual playtest and hardware targets are still pending. Target native Windows/Linux, Godot 4, Compatibility renderer, typed GDScript, third-person chase camera and original low-poly sci-fi fantasy. The appeal is turning defence into offence: parry a blade to open a heavy strike, or send a ranged bolt back while another enemy closes in. Use the supplied games as feel references, not assets, names or story.
 
 [DESIGN.md](DESIGN.md) is the full design brief. This plan orders the work; it does not remove features from the design.
 
@@ -16,9 +16,9 @@
 
 ## After the room
 
-1. Add one telekinetic push or pull and a movable object that changes a fight.
-2. Add one boss with several readable attacks.
-3. Add pick-one-of-three boons that create at least two distinct playstyles, not just damage bonuses.
+1. **First pass shipped:** push and pull a real moving crate.
+2. **First pass shipped:** the Forge Warden has a sweep, overhead and reflectable bolt in Crown Chamber.
+3. **Next:** build on the existing three boons and three resource rewards so powers interact to create distinct playstyles, not just numeric upgrades.
 4. Build seeded branching runs out of handcrafted rooms, with rewards, risk and defeat. A full run should eventually target 25–45 minutes.
 5. Add a versioned local save for permanent sidegrades and unlocks, a second weapon and more content.
 

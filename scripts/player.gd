@@ -17,6 +17,12 @@ const LIGHT_STAMINA := 7.0
 const HEAVY_STAMINA := 14.0
 const BLOCK_STAMINA := 8.0
 const PUSH_MAGIC := 22.0
+const PULL_MAGIC := 18.0
+const PROP_PUSH_REACH := 3.9
+const PROP_PULL_REACH := 6.0
+const PROP_PULL_IMPULSE := 6.4
+const PROP_ALIGNMENT := 0.82
+const PROP_MIN_GAP := 0.42
 const BLADE_REST := Vector3(0.42, 1.00, -0.07)
 const FREE_ARM_REST := Vector3(-0.44, 1.06, -0.03)
 const BLADE_BRACE := Vector3(0.36, 1.16, -0.24)
@@ -41,6 +47,7 @@ var _knees: Array[MeshInstance3D] = []
 var _blade_mat: StandardMaterial3D
 var _blade_guard_blend: float = 0.0
 var _dry_timer: float = 0.0
+var _force_target: Node3D
 var _visor: MeshInstance3D
 var _ribbon := MeshInstance3D.new()
 var _mode: String = "free"
@@ -224,8 +231,8 @@ func _physics_process(dt: float) -> void:
 	_flash = maxf(0.0, _flash - dt)
 	if _buffer_left == 0:
 		_queued = ""
-	for action in ["dodge", "push", "heavy", "light"]:
-		if Input.is_action_just_pressed(action):
+	for action in ["dodge", "push", "pull", "heavy", "light"]:
+		if InputMap.has_action(action) and Input.is_action_just_pressed(action):
 			var window := DODGE_BUFFER if action == "dodge" else ATTACK_BUFFER
 			if _mode == "free" or _duration - _age <= window:
 				# A late click cannot displace a queued defensive roll.
@@ -261,7 +268,7 @@ func _physics_process(dt: float) -> void:
 		var windup_speed := 1.85 if _mode == "heavy" else 2.65
 		var recovered_speed := 5.95 if _mode == "heavy" else 7.10
 		velocity = move_dir * lerpf(windup_speed, recovered_speed, footwork)
-		if _age < _impact_at and _mode != "push":
+		if _age < _impact_at and _mode not in ["push", "pull"]:
 			velocity += facing * (2.1 if _mode == "heavy" else 2.4)
 	else:
 		velocity = move_dir * (GUARD_SPEED if _guard_active() else RUN_SPEED)
@@ -276,6 +283,12 @@ func _start(action: String, move_dir: Vector3) -> void:
 	_buffer_left = 0.0
 	if (action == "dodge" and _roll_cd > 0) or (action == "push" and _push_cd > 0):
 		return
+	_force_target = null
+	if action == "pull":
+		_force_target = _nearest_force_prop(PROP_PULL_REACH)
+		if _force_target == null:
+			_explain_denial("AIM AT A CRATE")
+			return
 	var paid := true
 	match action:
 		"dodge":
@@ -286,10 +299,11 @@ func _start(action: String, move_dir: Vector3) -> void:
 			paid = resources.spend_stamina(HEAVY_STAMINA)
 		"push":
 			paid = resources.spend_magic(PUSH_MAGIC)
+		"pull":
+			paid = resources.spend_magic(PULL_MAGIC)
 	if not paid:
-		if _dry_timer <= 0.0:
-			_dry_timer = 0.38
-			feedback.emit("NOT ENOUGH MAGIC" if action == "push" else "NOT ENOUGH STAMINA")
+		_force_target = null
+		_explain_denial("NOT ENOUGH MAGIC" if action in ["push", "pull"] else "NOT ENOUGH STAMINA")
 		return
 	_age = 0
 	_struck = false
@@ -310,6 +324,11 @@ func _start(action: String, move_dir: Vector3) -> void:
 			_impact_at = 0.14
 			_push_cd = 2.1 * float(boon_effects.get("push_cooldown_factor", 1.0))
 			_arc(3.9, 0.55, 1.05, Color("#b790ff"))
+		"pull":
+			_duration = 0.45
+			_impact_at = 0.16
+			var distance := global_position.distance_to(_force_target.global_position)
+			_arc(clampf(distance, 0.8, PROP_PULL_REACH), 0.26, 0.27, Color("#af9aff"))
 		"heavy":
 			_duration = 0.67
 			_impact_at = 0.29
@@ -321,14 +340,65 @@ func _start(action: String, move_dir: Vector3) -> void:
 			_chain_left = _duration + 0.38
 			_arc(2.2, 0.12, 1.15, Color("#72f3de"))
 
+func _explain_denial(cue: String) -> void:
+	if _dry_timer <= 0.0:
+		_dry_timer = 0.38
+		feedback.emit(cue)
+
+
+func _force_prop_offset(prop: Node3D) -> Vector3:
+	var offset := prop.global_position - global_position
+	offset.y = 0.0
+	return offset
+
+
+func _can_move_prop(prop: Node3D, limit: float) -> bool:
+	if not is_instance_valid(prop) or prop == self or prop.is_queued_for_deletion():
+		return false
+	if not prop.is_in_group("force_props") or not prop.has_method("apply_force"):
+		return false
+	var offset := _force_prop_offset(prop)
+	var distance := offset.length()
+	return distance >= PROP_MIN_GAP and distance <= limit and (offset / distance).dot(facing) >= PROP_ALIGNMENT and _clear_strike_path(prop)
+
+
+func _nearest_force_prop(limit: float) -> Node3D:
+	var selected: Node3D
+	var nearest := INF
+	for node in get_tree().get_nodes_in_group("force_props"):
+		var prop := node as Node3D
+		if not _can_move_prop(prop, limit):
+			continue
+		var distance := _force_prop_offset(prop).length_squared()
+		if distance < nearest:
+			nearest = distance
+			selected = prop
+	return selected
+
+
+func _pull_prop() -> void:
+	var prop := _force_target
+	_force_target = null
+	if not _can_move_prop(prop, PROP_PULL_REACH):
+		feedback.emit("PULL LOST TARGET")
+		return
+	var toward_player := -_force_prop_offset(prop).normalized()
+	prop.call("apply_force", toward_player, PROP_PULL_IMPULSE, self)
+	feedback.emit("CRATE PULLED")
+	impact.emit("PULL CONTACT", 0.34)
+
+
 func _strike() -> void:
+	if _mode == "pull":
+		_pull_prop()
+		return
 	var reach: float = 2.2
 	var power: int = 14 if _combo == 3 else 10
 	var strain: int = 12 if _combo == 3 else 7
 	var shove: float = 1.1
 	var arc: float = 1.15
 	if _mode == "push":
-		reach = 3.9
+		reach = PROP_PUSH_REACH
 		power = 4
 		strain = 17
 		shove = 8.8 * float(boon_effects.get("push_impulse_factor", 1.0))
@@ -340,6 +410,12 @@ func _strike() -> void:
 		shove = 3.6
 		arc = 1.14
 	var contacted := false
+	if _mode == "push":
+		var prop := _nearest_force_prop(PROP_PUSH_REACH)
+		if prop != null:
+			prop.call("apply_force", _force_prop_offset(prop).normalized(), shove, self)
+			feedback.emit("CRATE PUSHED")
+			contacted = true
 	for entity in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(entity) or not entity is Node3D or not entity.has_method("receive_strike") or entity.get("dead") == true:
 			continue
@@ -529,9 +605,10 @@ func _visual(dt: float, _speed: float, guarding: bool) -> void:
 			torso_lean = 0.0
 			_arm.rotation = Vector3(0.57 * tuck, -1.18 * tuck, 0.35 * tuck)
 			_off_arm.rotation = Vector3(0.53 * tuck, 0.72 * tuck, -0.24 * tuck)
-		"heavy", "light", "push":
+		"heavy", "light", "push", "pull":
 			var heavy := _mode == "heavy"
 			var push := _mode == "push"
+			var pull := _mode == "pull"
 			var swing_dir := -1.0 if (_mode == "light" and _combo == 2) else 1.0
 			var load_end := _impact_at * (0.70 if heavy else 0.55)
 			var release_end := minf(_duration - 0.06, _impact_at + (_impact_at - load_end))
@@ -550,12 +627,17 @@ func _visual(dt: float, _speed: float, guarding: bool) -> void:
 			elif push:
 				_arm.rotation = Vector3(-0.16, 0.67*transfer, 0.25*transfer)
 				_off_arm.rotation = Vector3(0.28, lerpf(0.84,-0.18,release)*transfer, -0.44*transfer)
+			elif pull:
+				_arm.rotation = Vector3(-0.17, 0.78*transfer, 0.20*transfer)
+				_off_arm.position += Vector3(-0.02,0.05,lerpf(-0.28,0.17,release))*transfer
+				_off_arm.rotation = Vector3(lerpf(0.16,0.85,release)*transfer, -0.44*transfer, -0.14*transfer)
 			else:
 				_arm.rotation.y = lerpf(-0.20,lerpf(1.43,-1.43,release)*swing_dir,transfer)
 				_arm.rotation.z = 0.27 * transfer
 				_off_arm.rotation.y = 0.35 * transfer * swing_dir
 			_ribbon.visible = _age >= _impact_at and _age <= _impact_at + 0.14
-			_ribbon.scale = Vector3.ONE * lerpf(0.82, 1.0, clampf((_age - _impact_at + 0.04) * 8.0, 0.0, 1.0))
+			var ring := clampf((_age - _impact_at) / 0.14, 0.0, 1.0)
+			_ribbon.scale = Vector3.ONE * (lerpf(1.0, 0.74, ring) if pull else lerpf(0.82, 1.0, clampf((_age - _impact_at + 0.04) * 8.0, 0.0, 1.0)))
 		_:
 			if _gait_blend > 0.03:
 				_arm.rotation.x -= cos(_gait_phase * TAU) * 0.26 * _gait_blend

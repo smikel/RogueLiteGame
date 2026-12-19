@@ -90,7 +90,7 @@ func _gait_test(player: CharacterBody3D) -> void:
 	var shins: Array = player.get("_shins")
 	if not _check(feet.size() == 2 and shins.size() == 2, "player has two articulated lower legs"):
 		return
-	player.global_position = Vector3(2.80, 0.0, 2.35)
+	player.global_position = Vector3(3.90, 0.0, 2.35)
 	await _tick(4)
 	var left: Node3D = feet[0]
 	var right: Node3D = feet[1]

@@ -70,7 +70,62 @@ static func build(parent: Node3D, room_index: int) -> Node3D:
 					_corner(layout, Vector2(x, z), Vector2(-float(side), -float(end)), cool_edge)
 				_floor(layout, Vector2(x, 0.0), Vector2(0.10, 5.80), cool)
 				_rail(layout, Vector2(x, 0.0), cool_edge)
+		3:
+			_boss_chamber(layout, ink)
 	return layout
+
+
+static func _boss_chamber(layout: Node3D, ink: StandardMaterial3D) -> void:
+	layout.set_meta("title", "Crown Chamber")
+	layout.set_meta("finish_anchor", FINISH_ANCHOR)
+	var slate := _material(Color("#2c3440"))
+	var scribe := _material(Color("#76737c"))
+	var bronze := _material(Color("#a38d70"))
+	var beacon := _material(Color("#e7ceb1"), 0.22)
+	_entry(layout, 3.06, ink, bronze, scribe)
+
+	# A flat, unlit duelling floor keeps attack cues visually dominant.
+	# The crown line leaves a broad uninterrupted lane to either side.
+	var dais := MeshInstance3D.new()
+	dais.name = "OctagonalDuelFloor"
+	var mesh := CylinderMesh.new()
+	mesh.radial_segments = 8
+	mesh.rings = 0
+	mesh.top_radius = 6.1
+	mesh.bottom_radius = 6.1
+	mesh.height = 0.010
+	dais.mesh = mesh
+	dais.position.y = 0.010
+	dais.scale.x = 1.25
+	dais.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dais.material_override = slate
+	layout.add_child(dais)
+	for i in range(8):
+		var angle := float(i) * TAU / 8.0
+		var after := float(i + 1) * TAU / 8.0
+		var a := Vector2(sin(angle) * 7.58, cos(angle) * 6.04)
+		var b := Vector2(sin(after) * 7.58, cos(after) * 6.04)
+		_engrave(layout, a.lerp(b, 0.055), a.lerp(b, 0.945), scribe)
+		_floor(layout, a, Vector2(0.17, 0.17), bronze, 0.024).rotation.y = PI / 4.0
+
+	# Split crown uprights frame the boss; all their geometry lives past
+	# the north wall and cannot steal movement or camera space.
+	for side in [-1.0, 1.0]:
+		var x := float(side) * 5.65
+		_mesh(layout, Vector3(x, 0.45, -8.59), Vector3(1.45, 0.9, 1.18), ink)
+		_mesh(layout, Vector3(x, 1.53, -8.59), Vector3(0.95, 2.00, 0.88), slate)
+		_mesh(layout, Vector3(x, 2.55, -8.59), Vector3(1.25, 0.18, 1.08), scribe)
+		_mesh(layout, Vector3(x - float(side) * 0.28, 2.93, -8.59),
+			Vector3(0.39, 0.64, 0.74), bronze)
+		_mesh(layout, Vector3(x, 1.56, -8.14), Vector3(0.18, 1.30, 0.040), beacon)
+	_shrine(layout, FINISH_ANCHOR, "FinishSeal", slate, bronze, beacon)
+
+
+static func _engrave(parent: Node3D, a: Vector2, b: Vector2,
+		mat: StandardMaterial3D) -> void:
+	var delta := b - a
+	var mark := _floor(parent, (a + b) * 0.5, Vector2(0.055, delta.length()), mat, 0.021)
+	mark.rotation.y = atan2(delta.x, delta.y)
 
 
 static func _obstacle(parent: Node3D, label: String, xz: Vector2, size: Vector3,

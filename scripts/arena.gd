@@ -5,6 +5,7 @@ const ENEMY_SCRIPT = preload("res://scripts/enemy.gd")
 const BOONS = preload("res://scripts/boons.gd")
 const COMBAT_AUDIO = preload("res://scripts/combat_audio.gd")
 const CHASE = preload("res://scripts/chase_camera.gd")
+const FORCE_CRATE = preload("res://scripts/force_crate.gd")
 const LEVEL_LAYOUT = preload("res://scripts/level_layout.gd")
 const RESOURCE_REWARDS := [
 	{"id": &"field_mend", "title": "Field Mend · Health", "description": "Restore 45 vitality, up to your maximum."},
@@ -24,6 +25,10 @@ var _magic_bar: ProgressBar
 var _stamina_label: Label
 var _magic_label: Label
 var _layout: Node3D
+var _boss: CharacterBody3D
+var _boss_hp: ProgressBar
+var _boss_name: Label
+var _continue_button: Button
 var _audio: Node
 var _boon_row: GridContainer
 var _boon_buttons: Array[Button] = []
@@ -88,7 +93,23 @@ func choose_boon(id: StringName) -> void:
 	room_index = 2
 	_start_room()
 
+func continue_to_boss() -> void:
+	if phase != "WON" or room_index != 2 or not is_instance_valid(player):
+		return
+	var source: RefCounted = player.get("resources")
+	_carry = {
+		"hp": int(player.get("hp")),
+		"stamina": source.get("stamina"), "stamina_max": source.get("max_stamina"),
+		"magic": source.get("magic"), "magic_max": source.get("max_magic"),
+	}
+	room_index = 3
+	_start_room()
+
 func _start_room() -> void:
+	_boss = null
+	_boss_hp.hide()
+	_boss_name.hide()
+	_continue_button.hide()
 	_clear_impact(false)
 	if is_instance_valid(_fighters):
 		remove_child(_fighters)
@@ -100,7 +121,7 @@ func _start_room() -> void:
 	LEVEL_LAYOUT.build(_fighters, room_index)
 	_layout = _fighters.get_node_or_null("LevelLayout") as Node3D
 	phase = "FIGHT"
-	_active = 2 if room_index == 1 else 3
+	_active = [2,3,1][room_index - 1]
 	_paused = false
 	_pause_panel.hide()
 	_reticle.show()
@@ -121,19 +142,43 @@ func _start_room() -> void:
 	player.connect("died", _on_player_died)
 	player.connect("feedback", _show_cue)
 	player.connect("impact", _on_contact)
-	if room_index == 1:
-		_spawn_enemy(Vector3(-3.35, 0.0, -2.4), false)
-		_spawn_enemy(Vector3(4.5, 0.0, -3.75), true)
-	else:
-		_spawn_enemy(Vector3(-4.5, 0.0, -2.5), false)
-		_spawn_enemy(Vector3(4.0, 0.0, -1.8), false, "breaker")
-		_spawn_enemy(Vector3(0.0, 0.0, -5.0), true)
+	match room_index:
+		1:
+			_spawn_enemy(Vector3(-3.35, 0.0, -2.4), false)
+			_spawn_enemy(Vector3(4.5, 0.0, -3.75), true)
+			_spawn_force_crate(Vector3(2.4, 0.0, 0.65))
+			_show_cue("Aim at the marked crate: E pushes, C pulls.")
+		2:
+			_spawn_enemy(Vector3(-4.5, 0.0, -2.5), false)
+			_spawn_enemy(Vector3(4.0, 0.0, -1.8), false, "breaker")
+			_spawn_enemy(Vector3(0.0, 0.0, -5.0), true)
+			_spawn_force_crate(Vector3(-2.5, 0.0, -1.2))
+			_show_cue("Use the relays to cut off incoming bolts.")
+		3:
+			_spawn_enemy(Vector3(0.0, 0.0, -3.1), false, "forge_warden")
+			_boss_hp.show()
+			_boss_name.show()
+			_show_cue("Watch the shoulder and the raised blade. Punish the recovery.")
 	_end_panel.hide()
-	_show_cue("Read the wind-up. Parry just before impact." if room_index == 1 else "Twin Relays: use the cover to cut off incoming bolts.")
+
+func _spawn_force_crate(at: Vector3) -> void:
+	var crate := CharacterBody3D.new()
+	crate.name = "Force Crate"
+	crate.set_script(FORCE_CRATE)
+	crate.position = at
+	_fighters.add_child(crate)
+	crate.connect("impact", _on_contact)
 
 func _spawn_enemy(pos: Vector3, is_ranged: bool, variant: String = "warden") -> void:
 	var enemy := CharacterBody3D.new()
-	enemy.name = "Bolt Warden" if is_ranged else ("Breaker" if variant == "breaker" else "Blade Warden")
+	match variant:
+		"forge_warden":
+			enemy.name = "Forge Warden"
+			_boss = enemy
+		"breaker":
+			enemy.name = "Breaker"
+		_:
+			enemy.name = "Bolt Warden" if is_ranged else "Blade Warden"
 	enemy.set_script(ENEMY_SCRIPT)
 	enemy.set("ranged", is_ranged)
 	enemy.set("variant", variant)
@@ -159,6 +204,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_audio.set("enabled", not bool(_audio.get("enabled")))
 		_show_cue("Sound on" if bool(_audio.get("enabled")) else "Sound muted")
 		return
+	if phase == "WON" and room_index == 2 and (event.keycode == KEY_ENTER or event.physical_keycode == KEY_ENTER):
+		continue_to_boss()
+		get_viewport().set_input_as_handled()
+		return
 	if phase == "WON" and room_index == 1:
 		var index := int(event.physical_keycode) - int(KEY_1)
 		if index >= 0 and index < _boon_buttons.size():
@@ -182,8 +231,11 @@ func _process(delta: float) -> void:
 		_magic_bar.value = float(reserves.get("magic"))
 		_stamina_label.text = "STAMINA   %d / %d" % [int(_stamina_bar.value), int(_stamina_bar.max_value)]
 		_magic_label.text = "MAGIC   %d / %d" % [int(_magic_bar.value), int(_magic_bar.max_value)]
-	var title := "EMBER THRESHOLD" if room_index == 1 else "TWIN RELAYS"
-	_wave.text = "%s   ·   %d / 2   ·   %02d LEFT" % [title, room_index, _active]
+	var title: String = ["EMBER THRESHOLD", "TWIN RELAYS", "CROWN CHAMBER"][room_index - 1]
+	_wave.text = "%s   ·   %d / 3   ·   %02d LEFT" % [title, room_index, _active]
+	if is_instance_valid(_boss):
+		_boss_hp.max_value = maxi(1, int(_boss.get("max_hp")))
+		_boss_hp.value = int(_boss.get("hp"))
 	_cue_clock = maxf(0.0, _cue_clock - delta)
 	_callout.modulate.a = minf(_cue_clock * 3.0, 1.0)
 
@@ -222,8 +274,10 @@ func _on_enemy_died() -> void:
 	if _active == 0 and phase == "FIGHT":
 		if room_index == 1:
 			_finish("WON", "ROOM CLEARED", "Take one reward into Twin Relays. Health, stamina and magic carry over; only Field Mend heals you.")
+		elif room_index == 2:
+			_finish("WON", "RELAYS CLEARED", "The Forge Warden is up ahead. Your chosen reward and remaining resources carry over.")
 		else:
-			_finish("WON", "FORGE MASTERED", "All five wardens defeated. Start a new attempt to try a different boon.")
+			_finish("WON", "FORGE MASTERED", "The Forge Warden is down. Start over to try another route through the fights.")
 	elif phase == "FIGHT":
 		_show_cue("One warden remains.")
 
@@ -240,8 +294,8 @@ func _toggle_pause() -> void:
 	for foe in get_tree().get_nodes_in_group("enemies"):
 		if not bool(foe.get("dead")):
 			foe.set_physics_process(not _paused)
-	for bolt in get_tree().get_nodes_in_group("bolts"):
-		bolt.set_physics_process(not _paused)
+	for actor in get_tree().get_nodes_in_group("force_props") + get_tree().get_nodes_in_group("bolts"):
+		actor.set_physics_process(not _paused)
 	_camera.call("set_active", not _paused)
 	_reticle.visible = not _paused
 	_pause_panel.visible = _paused
@@ -260,6 +314,8 @@ func _finish(new_phase: String, heading: String, detail: String) -> void:
 	for foe in get_tree().get_nodes_in_group("enemies"):
 		foe.set_physics_process(false)
 	_clear_bolts()
+	for crate in get_tree().get_nodes_in_group("force_props"):
+		crate.set_physics_process(false)
 	_end_title.text = heading
 	_end_title.add_theme_color_override("font_color", MINT if new_phase == "WON" else AMBER)
 	_end_body.text = detail
@@ -268,9 +324,12 @@ func _finish(new_phase: String, heading: String, detail: String) -> void:
 		var marker := _layout.get_node_or_null("RewardShrine/Awakened" if room_index == 1 else "FinishSeal/Awakened") as Node3D
 		if marker:
 			marker.show()
+	_continue_button.visible = new_phase == "WON" and room_index == 2
 	_end_panel.show()
 	if _boon_row.visible:
 		_boon_buttons[0].grab_focus()
+	elif _continue_button.visible:
+		_continue_button.grab_focus()
 	_audio.call("play_cue", new_phase)
 
 func _show_cue(value: String) -> void:
@@ -434,6 +493,10 @@ func _build_hud() -> void:
 	header.add_child(_magic_label)
 	_magic_bar = _make_meter(Color("#a67de2"))
 	header.add_child(_magic_bar)
+	_boss_name = _label("FORGE WARDEN", 14, AMBER)
+	header.add_child(_boss_name)
+	_boss_hp = _make_meter(Color("#dd7865"))
+	header.add_child(_boss_hp)
 	var footer := PanelContainer.new()
 	screen.add_child(footer)
 	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -445,8 +508,8 @@ func _build_hud() -> void:
 	footer.add_theme_stylebox_override("panel",_style(Color("#122038ed"),Color("#354765")))
 	var controls := VBoxContainer.new()
 	footer.add_child(controls)
-	controls.add_child(_label("WASD Move   ·   Mouse Look   ·   LMB Strike   ·   RMB Parry / Hold Guard   ·   F Heavy   ·   Space Dodge   ·   E Push",15,Color("#e6f1ff")))
-	controls.add_child(_label("PAD   Sticks Move/Look  ·  X/Y Light/Heavy  ·  LB Parry/Guard  ·  A Dodge  ·  B Push    |    Esc Pause  ·  R Restart  ·  M Sound  ·  H Camera Impact",13,Color("#a5bfd9")))
+	controls.add_child(_label("WASD Move   ·   Mouse Look   ·   LMB Strike   ·   RMB Parry / Hold Guard   ·   F Heavy   ·   Space Dodge   ·   E Push  ·  C Pull",15,Color("#e6f1ff")))
+	controls.add_child(_label("PAD   Sticks Move/Look  ·  X/Y Light/Heavy  ·  LB Parry/Guard  ·  A Dodge  ·  B Push  ·  RB Pull    |    Esc Pause  ·  R Restart  ·  M Sound  ·  H Camera Impact",13,Color("#a5bfd9")))
 	_callout = _label("",18,AMBER)
 	screen.add_child(_callout)
 	_callout.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -495,6 +558,10 @@ func _build_hud() -> void:
 		option.pressed.connect(choose_boon.bind(choice["id"]))
 		_boon_row.add_child(option)
 		_boon_buttons.append(option)
+	_continue_button = Button.new()
+	_continue_button.text = "Enter Crown Chamber  [Enter]"
+	_continue_button.pressed.connect(continue_to_boss)
+	body.add_child(_continue_button)
 	var retry := Button.new()
 	retry.text = "New attempt   [R / Start]"
 	retry.pressed.connect(reset_arena)

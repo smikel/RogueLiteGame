@@ -73,3 +73,7 @@ restart={
 "deadzone": 0.27,
 "events": [Object(InputEventKey,"physical_keycode":82), Object(InputEventJoypadButton,"device":-1,"button_index":6)]
 }
+pull={
+"deadzone": 0.27,
+"events": [Object(InputEventKey,"physical_keycode":67), Object(InputEventJoypadButton,"device":-1,"button_index":10)]
+}

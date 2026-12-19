@@ -73,8 +73,8 @@ func _side_foe(separation: float = 1.60) -> Dictionary:
 	return {"player": player, "melee": melee}
 
 func _motion_test(player: CharacterBody3D) -> void:
-	# Start in the clean lane to the right of room one’s new central plinth.
-	player.global_position.x = 2.8
+	# Start in the clean lane to the right of room one’s central plinth and force crate.
+	player.global_position.x = 3.9
 	await _tick(3)
 	var start := player.global_position
 	_key(KEY_W, true)

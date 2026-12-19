@@ -228,8 +228,8 @@ func _run() -> void:
 	_set_button("heavy", false)
 	_set_button("push", false)
 	await _ticks(3)
-	_check(arena.phase == "WON" and not arena._boon_row.visible, "input-driven rematch victory ends the run instead of reopening the reward")
-	_check(not player.is_physics_processing() and get_nodes_in_group("bolts").is_empty(), "terminal state freezes action and clears bolts")
+	_check(arena.phase == "WON" and not arena._boon_row.visible, "input-driven rematch victory clears room two instead of reopening the reward")
+	_check(not player.is_physics_processing() and get_nodes_in_group("bolts").is_empty(), "rematch intermission freezes action and clears bolts")
 	await _press("restart")
 	_check(arena.phase == "FIGHT" and arena.room_index == 1 and arena.active_boon == &"" and _alive_enemies().size() == foes.size() and not arena.player.dead, "restart starts a fresh first room with no persistent boon")
 	var fresh = arena.player
