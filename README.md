@@ -1,6 +1,6 @@
 # Parallax Forge — RogueLiteGame
 
-A native third-person 3D action roguelite prototype, made with Godot and original low-poly geometry. The closer shoulder view, ink-dark stone, ember lights and teal blade begin a graphic fantasy art direction. **Three encounters are playable:** clear Ember Threshold, choose a reward, survive Twin Relays, then duel the Forge Warden in Crown Chamber. Aim at a marked crate and push or pull it to reposition it or knock it into an opponent. Dodge, parry, knock enemies back, or turn a projectile against its shooter. Win or lose, start again without relaunching.
+A native third-person 3D action roguelite prototype, made with Godot and original low-poly geometry. The closer shoulder view, ink-dark stone, ember lights and teal blade begin a graphic fantasy art direction. **Three core encounters are playable:** clear Ember Threshold, choose a reward, survive Twin Relays, then duel the Forge Warden in Crown Chamber. After Twin Relays you can go straight to the Crown Chamber or take the optional Iron Spur fight to recover up to 35 magic. The fork shows the seed; retries keep it, and `godot --path . -- --run-seed=42` reproduces the same Iron Spur flank across launches. Aim at a marked crate and push or pull it to reposition it or knock it into an opponent. Dodge, parry, knock enemies back, or turn a projectile against its shooter. Win or lose, start again without relaunching.
 
 ## Play on Windows or Linux
 
@@ -15,10 +15,11 @@ A native third-person 3D action roguelite prototype, made with Godot and origina
 | Timed parry / guard | Tap / hold right click (or Q) | Tap / hold LB |
 | Dodge | Space with a move direction | A with left stick |
 | Telekinetic push / pull | E / C | B / RB |
-| Enter Crown Chamber after room two | Enter | A on the Continue button |
+| Crown Chamber after Twin Relays or Iron Spur | Enter | A on the Crown Chamber button |
+| Take the optional Iron Spur fight | G | D-pad to Iron Spur, then A |
 | Choose a reward after the first win | Click or press 1–6 | D-pad and A |
-| Pause or recapture the mouse | Esc / Resume | — |
-| Restart the two-room attempt | R | Start |
+| Pause / resume combat | Esc / Resume | Start |
+| Restart the attempt | R | Start after defeat or final victory; at intermediate rewards select New attempt explicitly |
 | Toggle combat sound | M | — |
 
 **Gravity Well** improves push knockback and cooldown. **Mirror Edge** widens the parry window and strengthens reflected bolts. **Phase Step** extends dodge protection and shortens its cooldown. Or pick **Field Mend** (+45 vitality), **Ether Flask** (+40 magic and +20 capacity), or **Iron Breath** (+35 stamina and +20 capacity). Health, stamina and magic carry into the next room; starting a new attempt resets them. Successful sword parries restore 4 stamina and 8 magic. A normal block costs 8 stamina; without it the hit gets through. Light/heavy attacks cost 7/14 stamina, dodges cost 12, and pushes cost 22 magic and pulling a crate costs 18.

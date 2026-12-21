@@ -462,6 +462,9 @@ func _clear_strike_path(target: Node3D) -> bool:
 func reflected_bolt_damage(base_damage: int) -> int:
 	return roundi(base_damage * float(boon_effects.get("reflected_damage_factor", 1.0)))
 
+func reflected_chain_damage() -> int:
+	return int(boon_effects.get("reflected_chain_damage", 0))
+
 func receive_attack(damage: int, source: Vector3, reflectable: bool = false) -> String:
 	if dead or (_mode == "dodge" and _age < 0.22 + float(boon_effects.get("dodge_evade_bonus", 0.0))):
 		return "evaded"

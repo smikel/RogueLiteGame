@@ -14,6 +14,8 @@ const RESOURCE_REWARDS := [
 ]
 const MINT := Color("#6cf4de")
 const AMBER := Color("#ffb662")
+const SPUR_MAGIC_REWARD := 35.0
+@export var run_seed: int = 0
 var player: CharacterBody3D
 var phase: String = "FIGHT"
 var room_index: int = 1
@@ -29,6 +31,9 @@ var _boss: CharacterBody3D
 var _boss_hp: ProgressBar
 var _boss_name: Label
 var _continue_button: Button
+var _spur_button: Button
+var _on_spur := false
+var _spur_flank := 1.0
 var _audio: Node
 var _boon_row: GridContainer
 var _boon_buttons: Array[Button] = []
@@ -51,6 +56,16 @@ var _end_title: Label
 var _end_body: Label
 
 func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--run-seed="):
+			var value := arg.trim_prefix("--run-seed=")
+			if value.is_valid_int() and value.to_int() > 0:
+				run_seed = value.to_int()
+	if run_seed <= 0:
+		run_seed = randi_range(1, 999999)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed
+	_spur_flank = -1.0 if rng.randi_range(0, 1) == 0 else 1.0
 	_audio = COMBAT_AUDIO.new()
 	add_child(_audio)
 	_build_room()
@@ -58,6 +73,7 @@ func _ready() -> void:
 	reset_arena()
 
 func reset_arena() -> void:
+	_on_spur = false
 	room_index = 1
 	active_boon = &""
 	active_reward = &""
@@ -73,12 +89,7 @@ func choose_boon(id: StringName) -> void:
 		valid = valid or reward["id"] == id
 	if not valid:
 		return
-	var source: RefCounted = player.get("resources")
-	_carry = {
-		"hp": int(player.get("hp")),
-		"stamina": source.get("stamina"), "stamina_max": source.get("max_stamina"),
-		"magic": source.get("magic"), "magic_max": source.get("max_magic"),
-	}
+	_snapshot_resources()
 	match id:
 		&"field_mend":
 			_carry["hp"] = mini(int(player.get("max_hp")), int(_carry["hp"]) + 45)
@@ -96,20 +107,34 @@ func choose_boon(id: StringName) -> void:
 func continue_to_boss() -> void:
 	if phase != "WON" or room_index != 2 or not is_instance_valid(player):
 		return
+	_snapshot_resources()
+	if _on_spur:
+		_carry["magic"] = minf(float(_carry["magic"]) + SPUR_MAGIC_REWARD, float(_carry["magic_max"]))
+	_on_spur = false
+	room_index = 3
+	_start_room()
+
+func enter_iron_spur() -> void:
+	if phase != "WON" or room_index != 2 or _on_spur or not is_instance_valid(player):
+		return
+	_snapshot_resources()
+	_on_spur = true
+	_start_room()
+
+func _snapshot_resources() -> void:
 	var source: RefCounted = player.get("resources")
 	_carry = {
 		"hp": int(player.get("hp")),
 		"stamina": source.get("stamina"), "stamina_max": source.get("max_stamina"),
 		"magic": source.get("magic"), "magic_max": source.get("max_magic"),
 	}
-	room_index = 3
-	_start_room()
 
 func _start_room() -> void:
 	_boss = null
 	_boss_hp.hide()
 	_boss_name.hide()
 	_continue_button.hide()
+	_spur_button.hide()
 	_clear_impact(false)
 	if is_instance_valid(_fighters):
 		remove_child(_fighters)
@@ -118,10 +143,10 @@ func _start_room() -> void:
 	_fighters = Node3D.new()
 	_fighters.name = "Fighters"
 	add_child(_fighters)
-	LEVEL_LAYOUT.build(_fighters, room_index)
+	LEVEL_LAYOUT.build(_fighters, 4 if _on_spur else room_index, _spur_flank)
 	_layout = _fighters.get_node_or_null("LevelLayout") as Node3D
 	phase = "FIGHT"
-	_active = [2,3,1][room_index - 1]
+	_active = 2 if _on_spur else [2,3,1][room_index - 1]
 	_paused = false
 	_pause_panel.hide()
 	_reticle.show()
@@ -149,11 +174,16 @@ func _start_room() -> void:
 			_spawn_force_crate(Vector3(2.4, 0.0, 0.65))
 			_show_cue("Aim at the marked crate: E pushes, C pulls.")
 		2:
-			_spawn_enemy(Vector3(-4.5, 0.0, -2.5), false)
-			_spawn_enemy(Vector3(4.0, 0.0, -1.8), false, "breaker")
-			_spawn_enemy(Vector3(0.0, 0.0, -5.0), true)
-			_spawn_force_crate(Vector3(-2.5, 0.0, -1.2))
-			_show_cue("Use the relays to cut off incoming bolts.")
+			if _on_spur:
+				_spawn_enemy(Vector3(2.1 * _spur_flank, 0.0, -1.65), false, "breaker")
+				_spawn_enemy(Vector3(-2.7 * _spur_flank, 0.0, -4.25), true)
+				_show_cue("Win this detour to recover magic for the Crown Chamber.")
+			else:
+				_spawn_enemy(Vector3(-4.5, 0.0, -2.5), false)
+				_spawn_enemy(Vector3(4.0, 0.0, -1.8), false, "breaker")
+				_spawn_enemy(Vector3(0.0, 0.0, -5.0), true)
+				_spawn_force_crate(Vector3(-2.5, 0.0, -1.2))
+				_show_cue("Use the relays to cut off incoming bolts.")
 		3:
 			_spawn_enemy(Vector3(0.0, 0.0, -3.1), false, "forge_warden")
 			_boss_hp.show()
@@ -188,6 +218,14 @@ func _spawn_enemy(pos: Vector3, is_ranged: bool, variant: String = "warden") -> 
 	enemy.connect("died", _on_enemy_died)
 	enemy.connect("impact", _on_contact)
 
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("pad_menu"):
+		if phase == "FIGHT":
+			_toggle_pause()
+		elif phase == "LOST" or (phase == "WON" and room_index == 3):
+			reset_arena()
+		get_viewport().set_input_as_handled()
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
@@ -203,6 +241,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.physical_keycode == KEY_M:
 		_audio.set("enabled", not bool(_audio.get("enabled")))
 		_show_cue("Sound on" if bool(_audio.get("enabled")) else "Sound muted")
+		return
+	if phase == "WON" and room_index == 2 and not _on_spur and event.physical_keycode == KEY_G:
+		enter_iron_spur()
+		get_viewport().set_input_as_handled()
 		return
 	if phase == "WON" and room_index == 2 and (event.keycode == KEY_ENTER or event.physical_keycode == KEY_ENTER):
 		continue_to_boss()
@@ -231,8 +273,9 @@ func _process(delta: float) -> void:
 		_magic_bar.value = float(reserves.get("magic"))
 		_stamina_label.text = "STAMINA   %d / %d" % [int(_stamina_bar.value), int(_stamina_bar.max_value)]
 		_magic_label.text = "MAGIC   %d / %d" % [int(_magic_bar.value), int(_magic_bar.max_value)]
-	var title: String = ["EMBER THRESHOLD", "TWIN RELAYS", "CROWN CHAMBER"][room_index - 1]
-	_wave.text = "%s   ·   %d / 3   ·   %02d LEFT" % [title, room_index, _active]
+	var title := str(_layout.get_meta("title")).to_upper()
+	var step := "DETOUR" if _on_spur else "%d / 3" % room_index
+	_wave.text = "%s   ·   %s   ·   %02d LEFT" % [title, step, _active]
 	if is_instance_valid(_boss):
 		_boss_hp.max_value = maxi(1, int(_boss.get("max_hp")))
 		_boss_hp.value = int(_boss.get("hp"))
@@ -275,7 +318,10 @@ func _on_enemy_died() -> void:
 		if room_index == 1:
 			_finish("WON", "ROOM CLEARED", "Take one reward into Twin Relays. Health, stamina and magic carry over; only Field Mend heals you.")
 		elif room_index == 2:
-			_finish("WON", "RELAYS CLEARED", "The Forge Warden is up ahead. Your chosen reward and remaining resources carry over.")
+			if _on_spur:
+				_finish("WON", "IRON SPUR CLEARED", "Recover up to %d magic on entering the Crown Chamber." % int(SPUR_MAGIC_REWARD))
+			else:
+				_finish("WON", "RELAYS CLEARED", "Go straight to the Forge Warden, or fight two more enemies to recover magic. Run seed: %d." % run_seed)
 		else:
 			_finish("WON", "FORGE MASTERED", "The Forge Warden is down. Start over to try another route through the fights.")
 	elif phase == "FIGHT":
@@ -325,6 +371,8 @@ func _finish(new_phase: String, heading: String, detail: String) -> void:
 		if marker:
 			marker.show()
 	_continue_button.visible = new_phase == "WON" and room_index == 2
+	_continue_button.text = "Crown Chamber · Direct  [Enter]" if not _on_spur else "Crown Chamber · Claim magic  [Enter]"
+	_spur_button.visible = _continue_button.visible and not _on_spur
 	_end_panel.show()
 	if _boon_row.visible:
 		_boon_buttons[0].grab_focus()
@@ -509,7 +557,7 @@ func _build_hud() -> void:
 	var controls := VBoxContainer.new()
 	footer.add_child(controls)
 	controls.add_child(_label("WASD Move   ·   Mouse Look   ·   LMB Strike   ·   RMB Parry / Hold Guard   ·   F Heavy   ·   Space Dodge   ·   E Push  ·  C Pull",15,Color("#e6f1ff")))
-	controls.add_child(_label("PAD   Sticks Move/Look  ·  X/Y Light/Heavy  ·  LB Parry/Guard  ·  A Dodge  ·  B Push  ·  RB Pull    |    Esc Pause  ·  R Restart  ·  M Sound  ·  H Camera Impact",13,Color("#a5bfd9")))
+	controls.add_child(_label("PAD   Sticks Move/Look  ·  X/Y Light/Heavy  ·  LB Parry/Guard  ·  A Dodge  ·  B Push  ·  RB Pull    |    Esc/Start Pause  ·  R Restart  ·  M Sound  ·  H Camera Impact",13,Color("#a5bfd9")))
 	_callout = _label("",18,AMBER)
 	screen.add_child(_callout)
 	_callout.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -562,8 +610,12 @@ func _build_hud() -> void:
 	_continue_button.text = "Enter Crown Chamber  [Enter]"
 	_continue_button.pressed.connect(continue_to_boss)
 	body.add_child(_continue_button)
+	_spur_button = Button.new()
+	_spur_button.text = "Iron Spur · +%d magic if cleared  [G]" % int(SPUR_MAGIC_REWARD)
+	_spur_button.pressed.connect(enter_iron_spur)
+	body.add_child(_spur_button)
 	var retry := Button.new()
-	retry.text = "New attempt   [R / Start]"
+	retry.text = "New attempt   [R]"
 	retry.pressed.connect(reset_arena)
 	body.add_child(retry)
 	_pause_panel = PanelContainer.new()
@@ -573,7 +625,7 @@ func _build_hud() -> void:
 	_pause_panel.add_child(pause_body)
 	pause_body.add_child(_label("PAUSED",32,MINT))
 	var resume := Button.new()
-	resume.text = "Resume  [Esc]"
+	resume.text = "Resume  [Esc / Start]"
 	resume.pressed.connect(_toggle_pause)
 	pause_body.add_child(resume)
 	_pause_panel.hide()

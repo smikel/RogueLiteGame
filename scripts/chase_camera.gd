@@ -118,14 +118,10 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(target):
 		return
 	if active and current:
-		var pads := Input.get_connected_joypads()
-		var stick := Vector2.ZERO
-		if not pads.is_empty():
-			stick = Vector2(Input.get_joy_axis(pads[0], JOY_AXIS_RIGHT_X), Input.get_joy_axis(pads[0], JOY_AXIS_RIGHT_Y))
-		var magnitude := stick.length()
-		if magnitude > STICK_DEADZONE:
-			var response := clampf((magnitude - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.0)
-			orbit(stick.normalized() * response * response * stick_speed * delta)
+		# Read the same any-device InputMap used for movement and combat. get_vector
+		# applies the radial dead zone once and normalizes diagonal travel.
+		var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down", STICK_DEADZONE)
+		orbit(stick * stick.length() * stick_speed * delta)
 	_impact_age += delta
 	impact_strength = maxf(0.0, impact_strength - 7.5 * delta)
 	var desired := _pivot()

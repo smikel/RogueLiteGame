@@ -16,7 +16,7 @@ const FINISH_ANCHOR := Vector3(0.0, 0.0, -6.38)
 
 ## Reward and finish anchors are stored as layout-local positions on the
 ## returned node. Their floor seals remain inert until the arena enables them.
-static func build(parent: Node3D, room_index: int) -> Node3D:
+static func build(parent: Node3D, room_index: int, spur_flank: float = 1.0) -> Node3D:
 	var layout := Node3D.new()
 	layout.name = "LevelLayout"
 	parent.add_child(layout)
@@ -72,6 +72,18 @@ static func build(parent: Node3D, room_index: int) -> Node3D:
 				_rail(layout, Vector2(x, 0.0), cool_edge)
 		3:
 			_boss_chamber(layout, ink)
+		4:
+			layout.set_meta("title", "Iron Spur")
+			layout.set_meta("finish_anchor", FINISH_ANCHOR)
+			var iron := _material(Color("#4b433a"))
+			var gold := _material(Color("#e2b658"), 0.23)
+			_entry(layout, 2.46, iron, copper, gold)
+			_shrine(layout, FINISH_ANCHOR, "FinishSeal", iron, copper, gold)
+			# One offset cover bar creates a sheltered approach and an open duelling lane.
+			_relay(layout, "IronScreen", Vector2(-3.0 * spur_flank, -1.20),
+				Vector3(3.75, 1.35, 0.78), [ink, iron, copper, gold])
+			for offset in [-0.65, 0.65]:
+				_floor(layout, Vector2(2.0 * spur_flank + offset, -1.9), Vector2(0.16, 4.35), copper)
 	return layout
 
 

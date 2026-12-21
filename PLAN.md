@@ -18,8 +18,8 @@
 
 1. **First pass shipped:** push and pull a real moving crate.
 2. **First pass shipped:** the Forge Warden has a sweep, overhead and reflectable bolt in Crown Chamber.
-3. **Next:** build on the existing three boons and three resource rewards so powers interact to create distinct playstyles, not just numeric upgrades.
-4. Build seeded branching runs out of handcrafted rooms, with rewards, risk and defeat. A full run should eventually target 25–45 minutes.
+3. **In progress:** build on the existing three boons and three resource rewards so powers interact to create distinct playstyles. First slice: Mirror Edge turns a successful projectile return into a visible, cover-blocked lightning arc to one other foe within 3.5 m. Pick it after Ember Threshold; parry a bolt back into the shooter with another foe nearby in Twin Relays. Held guard and other rewards do not arc. Full split-projectile Reflector and other example builds remain open.
+4. **In progress:** one seeded fork after Twin Relays. Take the direct Crown Chamber entrance or risk Iron Spur’s two foes to recover magic before the boss. The seed selects one of two flanks; manually launch with `godot --path . -- --run-seed=42` to reproduce the same variant. A full run should eventually target 25–45 minutes.
 5. Add a versioned local save for permanent sidegrades and unlocks, a second weapon and more content.
 
 Push each working increment. See [AGENTS.md](AGENTS.md) for file ownership, playtest evidence and the first task.

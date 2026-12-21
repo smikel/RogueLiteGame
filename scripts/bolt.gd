@@ -1,5 +1,7 @@
 extends Node3D
 ## Single-use, swept projectile. A parry changes allegiance; a roll lets it pass.
+const CHAIN_RANGE := 3.5
+
 var player: CharacterBody3D
 var shooter: CharacterBody3D
 var heading := Vector3.FORWARD
@@ -56,7 +58,7 @@ func _physics_process(delta: float) -> void:
 		var nearest_dist := INF
 		for thing in get_tree().get_nodes_in_group("enemies"):
 			var enemy := thing as Node3D
-			if not is_instance_valid(enemy) or enemy.get("dead"):
+			if not is_instance_valid(enemy) or enemy.is_queued_for_deletion() or enemy.get("dead"):
 				continue
 			if _touch(start, finish, enemy.global_position, 0.64) and _clear_to(start, enemy.global_position):
 				var distance := _flat(enemy.global_position - start).dot(heading)
@@ -65,12 +67,58 @@ func _physics_process(delta: float) -> void:
 					nearest = enemy
 		if nearest != null:
 			var damage := int(player.call("reflected_bolt_damage", 25)) if player.has_method("reflected_bolt_damage") else 25
+			var arc_origin := nearest.global_position
 			nearest.call("receive_strike", damage, 40, heading, 4.0)
+			_chain_from(nearest, arc_origin)
 			_finish()
 			return
 	global_position = finish
 	if not cover.is_empty():
 		_finish()
+
+func _chain_from(primary: Node3D, hit_position: Vector3) -> void:
+	if not player.has_method("reflected_chain_damage"):
+		return
+	var damage: int = player.call("reflected_chain_damage")
+	if damage <= 0:
+		return
+	var from := Vector3(hit_position.x, global_position.y, hit_position.z)
+	var closest: Node3D
+	var best := CHAIN_RANGE * CHAIN_RANGE
+	for thing in get_tree().get_nodes_in_group("enemies"):
+		var foe := thing as Node3D
+		if not is_instance_valid(foe) or foe == primary or foe.is_queued_for_deletion() or foe.get("dead"):
+			continue
+		var range_squared := _flat(foe.global_position - from).length_squared()
+		if range_squared > best or (closest != null and is_equal_approx(range_squared, best)):
+			continue
+		if not _clear_to(from, foe.global_position):
+			continue
+		best = range_squared
+		closest = foe
+	if closest == null:
+		return
+	var to := Vector3(closest.global_position.x, from.y, closest.global_position.z)
+	_show_arc(from, to)
+	var direction := to - from
+	closest.call("receive_strike", damage, 0, direction.normalized(), 0.0)
+
+func _show_arc(from: Vector3, to: Vector3) -> void:
+	if from.distance_squared_to(to) < 0.0001:
+		return
+	var flash := MeshInstance3D.new()
+	var shape := BoxMesh.new()
+	shape.size = Vector3(0.055, 0.055, from.distance_to(to))
+	flash.mesh = shape
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color("#d2aaff")
+	flash.material_override = material
+	get_parent().add_child(flash)
+	flash.global_position = (from + to) * 0.5
+	flash.look_at(to)
+	flash.add_to_group("bolts") # Clean up immediately on room transitions.
+	flash.create_tween().tween_callback(flash.queue_free).set_delay(0.14)
 
 func _cover_on_path(from: Vector3, to: Vector3) -> Dictionary:
 	if from.distance_squared_to(to) < 0.000001:

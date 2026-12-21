@@ -12,12 +12,13 @@ const _NEUTRAL := {
 	"push_impulse_factor": 1.0,
 	"parry_window_bonus": 0.0,
 	"reflected_damage_factor": 1.0,
+	"reflected_chain_damage": 0,
 	"dodge_cooldown_factor": 1.0,
 	"dodge_evade_bonus": 0.0,
 }
 const _OVERRIDES := {
 	GRAVITY_WELL: {"push_cooldown_factor": 0.60, "push_impulse_factor": 1.50},
-	MIRROR_EDGE: {"parry_window_bonus": 0.07, "reflected_damage_factor": 1.60},
+	MIRROR_EDGE: {"parry_window_bonus": 0.07, "reflected_damage_factor": 1.60, "reflected_chain_damage": 12},
 	PHASE_STEP: {"dodge_cooldown_factor": 0.70, "dodge_evade_bonus": 0.06},
 }
 
@@ -50,7 +51,7 @@ static func choices() -> Array[Dictionary]:
 				result.append({
 					"id": id,
 					"title": "Mirror Edge",
-					"description": "Your parry window is %d ms longer. Reflected bolts deal %d%% more damage." % [
+					"description": "+%d ms parry window. Returned bolts hit %d%% harder and arc to one nearby foe." % [
 						_millis(float(mods["parry_window_bonus"])),
 						_percent(float(mods["reflected_damage_factor"]) - 1.0),
 					],
