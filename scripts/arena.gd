@@ -34,6 +34,7 @@ var _continue_button: Button
 var _spur_button: Button
 var _on_spur := false
 var _spur_flank := 1.0
+var _spur_blades := false
 var _audio: Node
 var _boon_row: GridContainer
 var _boon_buttons: Array[Button] = []
@@ -66,6 +67,7 @@ func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed
 	_spur_flank = -1.0 if rng.randi_range(0, 1) == 0 else 1.0
+	_spur_blades = rng.randi_range(0, 1) == 1
 	_audio = COMBAT_AUDIO.new()
 	add_child(_audio)
 	_build_room()
@@ -143,7 +145,7 @@ func _start_room() -> void:
 	_fighters = Node3D.new()
 	_fighters.name = "Fighters"
 	add_child(_fighters)
-	LEVEL_LAYOUT.build(_fighters, 4 if _on_spur else room_index, _spur_flank)
+	LEVEL_LAYOUT.build(_fighters, 4 if _on_spur else room_index, _spur_flank, _spur_blades)
 	_layout = _fighters.get_node_or_null("LevelLayout") as Node3D
 	phase = "FIGHT"
 	_active = 2 if _on_spur else [2,3,1][room_index - 1]
@@ -176,8 +178,12 @@ func _start_room() -> void:
 		2:
 			if _on_spur:
 				_spawn_enemy(Vector3(2.1 * _spur_flank, 0.0, -1.65), false, "breaker")
-				_spawn_enemy(Vector3(-2.7 * _spur_flank, 0.0, -4.25), true)
-				_show_cue("Win this detour to recover magic for the Crown Chamber.")
+				if _spur_blades:
+					_spawn_enemy(Vector3(-2.7 * _spur_flank, 0.0, -4.25), false)
+					_show_cue("Twin blades. Use the short screen to split their approach.")
+				else:
+					_spawn_enemy(Vector3(-2.7 * _spur_flank, 0.0, -4.25), true)
+					_show_cue("A blade and a marksman. Use the long screen to break line of sight.")
 			else:
 				_spawn_enemy(Vector3(-4.5, 0.0, -2.5), false)
 				_spawn_enemy(Vector3(4.0, 0.0, -1.8), false, "breaker")
@@ -372,6 +378,7 @@ func _finish(new_phase: String, heading: String, detail: String) -> void:
 			marker.show()
 	_continue_button.visible = new_phase == "WON" and room_index == 2
 	_continue_button.text = "Crown Chamber · Direct  [Enter]" if not _on_spur else "Crown Chamber · Claim magic  [Enter]"
+	_spur_button.text = "Iron Spur · %s · +%d magic  [G]" % ["Twin blades" if _spur_blades else "Blade + marksman", int(SPUR_MAGIC_REWARD)]
 	_spur_button.visible = _continue_button.visible and not _on_spur
 	_end_panel.show()
 	if _boon_row.visible:

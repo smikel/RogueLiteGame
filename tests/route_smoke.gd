@@ -73,6 +73,12 @@ func reach_fork() -> void:
 func title() -> String:
 	return str(arena.get("_layout").get_meta("title"))
 
+func check_variant(blades: bool) -> void:
+	var has_buttress: bool = arena.get("_layout").has_node("IronButtress")
+	var ranged_count := foes().filter(func(foe): return bool(foe.get("ranged"))).size()
+	check(has_buttress == blades and ranged_count == (0 if blades else 1),
+		"seed selects lanes and actual enemy roles, not just reflected positions")
+
 func run() -> void:
 	scene = load(str(ProjectSettings.get_setting("application/run/main_scene"))) as PackedScene
 	await new_attempt(42)
@@ -97,6 +103,8 @@ func run() -> void:
 		quit(1)
 		return
 	var expected_x := screen.position.x
+	var seeded_blades := bool(arena.get("_spur_blades"))
+	check_variant(seeded_blades)
 	await tap(KEY_ENTER)
 	check(title() == "Iron Spur", "Enter can't exit an unfinished encounter")
 	await clear_with_blade()
@@ -112,11 +120,14 @@ func run() -> void:
 	await tap(KEY_G)
 	screen = arena.get("_layout").get_node_or_null("IronScreen")
 	check(screen != null and is_equal_approx(screen.position.x, expected_x), "same seed reproduces the cover/flank across independent scenes")
+	check_variant(seeded_blades)
 	var other_seed := 43
 	var rng := RandomNumberGenerator.new()
 	while other_seed < 60:
 		rng.seed = other_seed
-		if (rng.randi_range(0, 1) == 0) != (expected_x > 0.0):
+		var opposite := (rng.randi_range(0, 1) == 0) != (expected_x > 0.0)
+		var different := (rng.randi_range(0, 1) == 1) != seeded_blades
+		if opposite and different:
 			break
 		other_seed += 1
 	await new_attempt(other_seed)
@@ -124,6 +135,9 @@ func run() -> void:
 	await tap(KEY_G)
 	screen = arena.get("_layout").get_node_or_null("IronScreen")
 	check(screen != null and is_equal_approx(screen.position.x, -expected_x), "different seed selects the opposite cover/flank")
+	check_variant(not seeded_blades)
+	await clear_with_blade()
+	check(arena.get("phase") == "WON", "opposite seeded lineup can also be cleared")
 	arena.queue_free()
 	await ticks(4)
 	quit(1 if failures else 0)

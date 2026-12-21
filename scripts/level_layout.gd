@@ -16,7 +16,7 @@ const FINISH_ANCHOR := Vector3(0.0, 0.0, -6.38)
 
 ## Reward and finish anchors are stored as layout-local positions on the
 ## returned node. Their floor seals remain inert until the arena enables them.
-static func build(parent: Node3D, room_index: int, spur_flank: float = 1.0) -> Node3D:
+static func build(parent: Node3D, room_index: int, spur_flank: float = 1.0, spur_blades: bool = false) -> Node3D:
 	var layout := Node3D.new()
 	layout.name = "LevelLayout"
 	parent.add_child(layout)
@@ -81,7 +81,11 @@ static func build(parent: Node3D, room_index: int, spur_flank: float = 1.0) -> N
 			_shrine(layout, FINISH_ANCHOR, "FinishSeal", iron, copper, gold)
 			# One offset cover bar creates a sheltered approach and an open duelling lane.
 			_relay(layout, "IronScreen", Vector2(-3.0 * spur_flank, -1.20),
-				Vector3(3.75, 1.35, 0.78), [ink, iron, copper, gold])
+				Vector3(2.25 if spur_blades else 3.75, 1.35, 0.78), [ink, iron, copper, gold])
+			if spur_blades:
+				# A squat obstacle narrows the second lane without sealing it.
+				_relay(layout, "IronButtress", Vector2(2.65 * spur_flank, -3.2),
+					Vector3(1.05, 0.80, 1.25), [ink, iron, copper, gold])
 			for offset in [-0.65, 0.65]:
 				_floor(layout, Vector2(2.0 * spur_flank + offset, -1.9), Vector2(0.16, 4.35), copper)
 	return layout
