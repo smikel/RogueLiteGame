@@ -218,14 +218,29 @@ func _run() -> void:
 			var heading: Vector3 = (nearest.global_position - player.global_position).normalized()
 			_stick("aim", heading)
 			_stick("move", heading if best > 1.15 else Vector3.ZERO)
-			_set_button("light", best < 1.90 and frame % 12 == 0)
-			_set_button("heavy", best < 2.25 and frame % 60 == 13)
-			_set_button("push", best < 3.4 and frame % 127 == 15)
+			# Retain the live-AI progression test; the second room is no longer
+			# tested by repeatedly trading through hits. Read the nearest strike.
+			var guard_now := false
+			var threat := false
+			if not nearest.ranged and best < 3.0:
+				threat = nearest.state in [nearest.State.TELL, nearest.State.SWING]
+				if nearest.state == nearest.State.SWING:
+					var until_contact: float = nearest.timer - nearest._swing_duration() + nearest._contact_time()
+					guard_now = until_contact > 0.0 and until_contact < 0.10
+			for bolt in get_nodes_in_group("bolts"):
+				if not bolt.reflected and not bolt.crossed_player and bolt.global_position.distance_to(player.global_position + Vector3.UP) < 1.48:
+					_stick("aim", -bolt.heading)
+					guard_now = true
+					threat = true
+			_set_button("guard", guard_now)
+			_set_button("heavy", not threat and best < 2.25 and frame % 4 == 0 and player._mode == "free")
+			_set_button("push", not threat and best < 3.4 and player.resources.stamina < 18.0 and frame % 7 == 2)
 		await physics_frame
 	_stick("aim", Vector3.ZERO)
 	_stick("move", Vector3.ZERO)
 	_set_button("light", false)
 	_set_button("heavy", false)
+	_set_button("guard", false)
 	_set_button("push", false)
 	await _ticks(3)
 	_check(arena.phase == "WON" and not arena._boon_row.visible, "input-driven rematch victory clears room two instead of reopening the reward")

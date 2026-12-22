@@ -20,10 +20,10 @@ func spend_magic(amount: float) -> bool:
 	_magic_delay = 0.75
 	return true
 
-func tick(delta: float) -> void:
+func tick(delta: float, can_recover_stamina: bool = true) -> void:
 	_stamina_delay = maxf(0.0, _stamina_delay - delta)
 	_magic_delay = maxf(0.0, _magic_delay - delta)
-	if _stamina_delay <= 0.0:
+	if can_recover_stamina and _stamina_delay <= 0.0:
 		stamina = minf(max_stamina, stamina + 34.0 * delta)
 	if _magic_delay <= 0.0:
 		magic = minf(max_magic, magic + 4.0 * delta)

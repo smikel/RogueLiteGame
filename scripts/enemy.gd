@@ -230,7 +230,7 @@ func _physics_process(delta: float) -> void:
 			_pose_settle(delta)
 			if timer <= 0.0:
 				state = State.HUNT
-				cooldown = (0.47 if _forge else (0.84 if ranged else (0.59 if _breaker else 0.45))) + absf(sin(phase)) * 0.46
+				cooldown = (0.15 if _forge else (0.84 if ranged else (0.59 if _breaker else 0.45)) + absf(sin(phase)) * 0.46)
 
 	recoil = recoil.move_toward(Vector3.ZERO, 13.0 * delta)
 	velocity = motion + recoil
@@ -250,10 +250,13 @@ func _resolve_swing() -> void:
 	var result := "miss"
 	var reach := (2.35 if _overhead_attack() else 2.31) if _forge else (BREAKER_RANGE if _breaker else MELEE_RANGE)
 	var min_dot := (0.78 if _overhead_attack() else 0.36) if _forge else (BREAKER_ARC_DOT if _breaker else ARC_DOT)
-	var damage := (18 if _overhead_attack() else 14) if _forge else (20 if _breaker else 13)
+	var damage := (38 if _overhead_attack() else 28) if _forge else (20 if _breaker else 13)
 	if (offset.length_squared() <= reach * reach and offset.normalized().dot(aim) >= min_dot
 		and _cover_clear(player.global_position)):
-		result = str(player.call("receive_attack", damage, global_position, false))
+		if _forge:
+			result = str(player.call("receive_attack", damage, global_position, false, 40.0 if _overhead_attack() else 26.0))
+		else:
+			result = str(player.call("receive_attack", damage, global_position, false))
 	match result:
 		"hit":
 			_recover_for = (0.84 if _overhead_attack() else 0.59) if _forge else (0.79 if _breaker else 0.43)
@@ -355,10 +358,15 @@ func _pose_settle(delta: float) -> void:
 	accent.albedo_color = Color("#a4eaff") if state == State.STAGGER else hot
 
 
-func receive_strike(damage: int, posture: int, direction: Vector3, impulse: float) -> void:
+func receive_strike(damage: int, posture: int, direction: Vector3, impulse: float, is_light: bool = false) -> void:
 	if dead:
 		return
-	hp -= maxi(0, damage)
+	# The braced Warden does not get shoved out of its own swing by fast blade taps.
+	# Sidestep or parry and retaliate in recovery for normal damage and posture.
+	var braced := _forge and state in [State.TELL, State.SWING] and is_light
+	hp -= maxi(0, ceili(damage * 0.35) if braced else damage)
+	if braced and hp > 0:
+		return
 	poise += maxi(0, posture)
 	var flat := Vector3(direction.x, 0.0, direction.z).normalized()
 	recoil = (recoil + flat * clampf(impulse, 0.0, 12.0)).limit_length(12.0)
@@ -405,18 +413,18 @@ func _contact_time() -> float:
 func _select_forge_move(distance: float) -> void:
 	if distance >= 5.0:
 		attack_kind = &"bolt"
-		windup = 0.86
+		windup = 0.64
 		tell = _forge_bolt_tell
 		return
 	_forge_melee_turn += 1
 	if _forge_melee_turn % 2 == 1:
 		attack_kind = &"sweep"
-		windup = 0.75
+		windup = 0.47
 		tell = _forge_fan_tell
 		slash = _forge_sweep_trace
 	else:
 		attack_kind = &"overhead"
-		windup = 1.13
+		windup = 0.82
 		tell = _forge_overhead_tell
 		slash = _forge_overhead_trace
 

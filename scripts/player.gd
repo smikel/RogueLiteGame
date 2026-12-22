@@ -221,7 +221,7 @@ func _physics_process(dt: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	var ahead := _camera_forward(camera)
 	var move_dir := _move_direction(camera, move, ahead)
-	resources.tick(dt)
+	resources.tick(dt, _mode == "free" and not Input.is_action_pressed("guard"))
 	_dry_timer = maxf(0.0, _dry_timer - dt)
 	_tick_guard(dt)
 	_buffer_left = maxf(0.0, _buffer_left - dt)
@@ -294,7 +294,9 @@ func _start(action: String, move_dir: Vector3) -> void:
 		"dodge":
 			paid = resources.spend_stamina(DODGE_STAMINA)
 		"light":
-			paid = resources.spend_stamina(LIGHT_STAMINA)
+			# Opening jab is cheap and quick. Chaining into the finisher is a commitment.
+			var next_combo := (_combo % 3) + 1 if _chain_left > 0.0 else 1
+			paid = resources.spend_stamina([LIGHT_STAMINA, 13.0, 21.0][next_combo - 1])
 		"heavy":
 			paid = resources.spend_stamina(HEAVY_STAMINA)
 		"push":
@@ -335,7 +337,7 @@ func _start(action: String, move_dir: Vector3) -> void:
 			_arc(2.5,0.20,1.14,Color("#ffcc78"))
 		"light":
 			_combo = (_combo % 3) + 1 if _chain_left > 0 else 1
-			_duration = 0.54 if _combo == 3 else (0.42 if _combo == 1 else 0.40)
+			_duration = 0.68 if _combo == 3 else (0.42 if _combo == 1 else 0.40)
 			_impact_at = 0.17 if _combo == 3 else 0.12
 			_chain_left = _duration + 0.38
 			_arc(2.2, 0.12, 1.15, Color("#72f3de"))
@@ -424,7 +426,7 @@ func _strike() -> void:
 		var dst := delta_pos.length()
 		var direction := delta_pos / dst if dst > 0.001 else facing
 		if dst <= reach and direction.dot(facing) >= cos(arc) and _clear_strike_path(entity):
-			entity.call("receive_strike",roundi(power * attack_multiplier),strain,direction,shove)
+			entity.call("receive_strike",roundi(power * attack_multiplier),strain,direction,shove, _mode == "light")
 			contacted = true
 	if contacted:
 		match _mode:
@@ -465,7 +467,7 @@ func reflected_bolt_damage(base_damage: int) -> int:
 func reflected_chain_damage() -> int:
 	return int(boon_effects.get("reflected_chain_damage", 0))
 
-func receive_attack(damage: int, source: Vector3, reflectable: bool = false) -> String:
+func receive_attack(damage: int, source: Vector3, reflectable: bool = false, block_cost: float = BLOCK_STAMINA) -> String:
 	if dead or (_mode == "dodge" and _age < 0.22 + float(boon_effects.get("dodge_evade_bonus", 0.0))):
 		return "evaded"
 	var direction := source-global_position
@@ -481,7 +483,7 @@ func receive_attack(damage: int, source: Vector3, reflectable: bool = false) -> 
 			resources.restore(4.0, 8.0)
 			feedback.emit("BOLT RETURNED" if reflectable else "PARRY")
 			return "parried"
-		if resources.spend_stamina(BLOCK_STAMINA):
+		if resources.spend_stamina(block_cost):
 			feedback.emit("GUARDED")
 			_flash = 0.12
 			_pose_event = "block"
@@ -490,6 +492,15 @@ func receive_attack(damage: int, source: Vector3, reflectable: bool = false) -> 
 		_guard_latched = false
 		_guard_recovery = maxf(_guard_recovery, PARRY_WHIFF_RECOVERY)
 		guard_broken = true
+	# A clean hit wins a trade against a sword still winding up. Do not cancel
+	# movement, rolls or recovery after a landed strike; never damage twice.
+	if damage > 0 and _mode in ["light", "heavy"] and not _struck:
+		_struck = true
+		_duration = _age + 0.19
+		_chain_left = 0.0
+		_queued = ""
+		_buffer_left = 0.0
+		_ribbon.hide()
 	hp = maxi(0, hp - maxi(0, damage))
 	_flash = 0.18
 	_pose_event = "guard_break" if guard_broken else "hit"
