@@ -77,6 +77,38 @@ func tank(guard: bool) -> void:
 	else:
 		check(p.dead and cues.count("MELEE HIT") == 4, "full-health stationary player falls to four clean boss hits: %s" % str(cues))
 
+func heavy_button(on: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = KEY_F
+	e.physical_keycode = KEY_F
+	e.pressed = on
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func sword_mash(alternate: bool) -> void:
+	arena.room_index = 3
+	arena._start_room()
+	var p = arena.player
+	var boss = arena._boss
+	p.global_position = Vector3(0, 0, 1.5)
+	boss.global_position = p.global_position + Vector3.FORWARD * 1.6
+	boss.cooldown = 0.0
+	var cues: Array[String] = []
+	p.feedback.connect(func(cue: String): cues.append(cue))
+	for tick in range(960):
+		if not is_instance_valid(boss) or p.dead:
+			break
+		var cycle := tick % (8 if alternate else 4)
+		if cycle == 0: heavy_button(true)
+		if cycle == 2: heavy_button(false)
+		if alternate and cycle == 4: button(true, false)
+		if alternate and cycle == 6: button(false, false)
+		await physics_frame
+	heavy_button(false)
+	button(false, false)
+	check(p.dead and is_instance_valid(boss) and boss.hp > 0, "%s without defending loses against the live Warden" % ["Alternating light/heavy mash" if alternate else "Repeated 15 Hz heavy mash"])
+	check(cues.has("WARDEN BRACED"), "the blocked swing identifies the Warden's brace in the HUD")
+
 func _run() -> void:
 	arena = load("res://scenes/proving_room.tscn").instantiate()
 	root.add_child(arena)
@@ -86,6 +118,8 @@ func _run() -> void:
 	await attack_pressure(true)
 	await tank(false)
 	await tank(true)
+	await sword_mash(false)
+	await sword_mash(true)
 	arena.queue_free()
 	await process_frame
 	print("Combat pressure: %d passed, %d failed" % [passes, failures])

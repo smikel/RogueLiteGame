@@ -162,7 +162,7 @@ func _boss_counter_test(boss: CharacterBody3D, player: CharacterBody3D) -> void:
 	_mouse(MOUSE_BUTTON_LEFT, true)
 	await _ticks(16)
 	_mouse(MOUSE_BUTTON_LEFT, false)
-	_check(was_recovering and int(boss.get("hp")) < boss_before and int(boss.get("state")) == int(states["RECOVER"]), "physical light strike punishes the actual sweep recovery without skipping the window")
+	_check(was_recovering and boss_before - int(boss.get("hp")) == 2 and int(boss.get("state")) == int(states["RECOVER"]), "physical light strike chips the braced Warden after it lands a clean hit")
 
 	# Keep the same boss (so its pattern index carries on) and restage only
 	# position once it re-enters Hunt. Use its real second attack timing.

@@ -59,6 +59,7 @@ var _route_direct := true
 var _breaker := false
 var _forge := false
 var _forge_melee_turn := 0
+var _forge_landed := false
 var _forge_overhead_tell: MeshInstance3D
 var _forge_fan_tell: MeshInstance3D
 var _forge_bolt_tell: MeshInstance3D
@@ -151,6 +152,7 @@ func _ready() -> void:
 		tell = _box(rig, Vector3(0, 0.06, 0.95), Vector3(0.15, 0.023, 1.9), _tell_material)
 		_box(tell, Vector3(0, 0, 0.91), Vector3(0.58, 0.024, 0.095), _tell_material)
 	tell.visible = false
+	preload("res://art/enemies/forge_costumes.gd").dress(torso, "ranged" if ranged else variant)
 
 
 func _physics_process(delta: float) -> void:
@@ -259,6 +261,7 @@ func _resolve_swing() -> void:
 			result = str(player.call("receive_attack", damage, global_position, false))
 	match result:
 		"hit":
+			_forge_landed = _forge
 			_recover_for = (0.84 if _overhead_attack() else 0.59) if _forge else (0.79 if _breaker else 0.43)
 			impact.emit("MELEE HIT", 1.0 if _overhead_attack() else 0.84)
 		"blocked":
@@ -358,16 +361,19 @@ func _pose_settle(delta: float) -> void:
 	accent.albedo_color = Color("#a4eaff") if state == State.STAGGER else hot
 
 
-func receive_strike(damage: int, posture: int, direction: Vector3, impulse: float, is_light: bool = false) -> void:
+func receive_strike(damage: int, posture: int, direction: Vector3, impulse: float, blade_attack: StringName = &"") -> bool:
 	if dead:
-		return
-	# The braced Warden does not get shoved out of its own swing by fast blade taps.
+		return false
+	# The braced Warden does not get shoved out of its own swing by blind sword swings.
 	# Sidestep or parry and retaliate in recovery for normal damage and posture.
-	var braced := _forge and state in [State.TELL, State.SWING] and is_light
-	hp -= maxi(0, ceili(damage * 0.35) if braced else damage)
+	var sword_strike := blade_attack != &""
+	var braced := _forge and sword_strike and (state in [State.TELL, State.SWING] or (_forge_landed and state == State.RECOVER))
+	hp -= maxi(0, ceili(damage * 0.20) if braced else damage)
 	if braced and hp > 0:
-		return
-	poise += maxi(0, posture)
+		return true
+	# Regular blade pressure should not manufacture another prolonged
+	# stagger every two swings. Parry and high-impact powers still do.
+	poise += maxi(0, floori(posture * 0.40) if _forge and sword_strike else posture)
 	var flat := Vector3(direction.x, 0.0, direction.z).normalized()
 	recoil = (recoil + flat * clampf(impulse, 0.0, 12.0)).limit_length(12.0)
 	if hp <= 0:
@@ -379,6 +385,7 @@ func receive_strike(damage: int, posture: int, direction: Vector3, impulse: floa
 	elif poise >= (54 if _forge else (30 if ranged else (46 if _breaker else 38))):
 		poise = 0
 		_stagger(0.72)
+	return braced
 
 
 func _stagger(time: float) -> void:
@@ -411,6 +418,7 @@ func _contact_time() -> float:
 
 
 func _select_forge_move(distance: float) -> void:
+	_forge_landed = false
 	if distance >= 5.0:
 		attack_kind = &"bolt"
 		windup = 0.64

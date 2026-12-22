@@ -194,7 +194,7 @@ func _start_room() -> void:
 			_spawn_enemy(Vector3(0.0, 0.0, -3.1), false, "forge_warden")
 			_boss_hp.show()
 			_boss_name.show()
-			_show_cue("Watch the shoulder and the raised blade. Punish the recovery.")
+			_show_cue("Parry or make him miss, then strike.")
 	_end_panel.hide()
 
 func _spawn_force_crate(at: Vector3) -> void:
@@ -434,30 +434,16 @@ func _build_room() -> void:
 	for x in [-2.1, 0.0, 2.1]:
 		_box(Vector3(x,-0.03,-5.85),Vector3(1.1,0.05,0.045),AMBER,true)
 
-	# An original ink-and-ember silhouette: gate, distant columns and warm pools.
+	# Room-local art owns the horizon; keep the shared enclosure and gameplay
+	# lighting neutral so the world changes when crossing each threshold.
 	_box(Vector3(0.0,-0.68,-0.8),Vector3(47.0,0.32,36.0),Color("#1d172a"))
-	for column in range(-4,5):
-		var x := float(column) * 3.4
-		var height := 2.45 + float(abs(column) % 3) * 0.55
-		_box(Vector3(x, height * 0.5, -9.5),Vector3(1.0,height,1.05),Color("#29213b"))
-		_box(Vector3(x, height + 0.08, -9.5),Vector3(1.28,0.22,1.28),Color("#423156"))
-		if column % 2 != 0:
-			_box(Vector3(x,0.88,-8.91),Vector3(0.26,1.26,0.075),AMBER,true)
-			var lamp := OmniLight3D.new()
-			lamp.position = Vector3(x,1.25,-8.3)
-			lamp.light_color = Color("#ff9b5f")
-			lamp.light_energy = 1.3
-			lamp.omni_range = 4.5
-			add_child(lamp)
-	for side in [-1.0,1.0]:
-		var x := 3.2 * float(side)
-		_box(Vector3(x,2.4,-10.75),Vector3(1.7,4.8,1.6),Color("#1f1831"))
-		_box(Vector3(x,4.62,-10.7),Vector3(2.1,0.36,1.85),Color("#62405c"))
-		_box(Vector3(6.9 * float(side),0.09,-6.5),Vector3(2.1,0.16,0.15),Color("#8b6665"))
-	_box(Vector3(0.0,5.3,-10.75),Vector3(8.1,1.3,1.55),Color("#2e2442"))
-	_box(Vector3(0.0,5.92,-9.92),Vector3(6.15,0.10,0.1),AMBER,true)
-	var sigil := _box(Vector3(0.0,6.2,-10.75),Vector3(0.85,0.85,0.44),MINT,true)
-	sigil.rotation.z = PI / 4.0
+	for x in [-10.2, -3.4, 3.4, 10.2]:
+		var lamp := OmniLight3D.new()
+		lamp.position = Vector3(float(x),1.25,-8.3)
+		lamp.light_color = Color("#ff9b5f")
+		lamp.light_energy = 1.3
+		lamp.omni_range = 4.5
+		add_child(lamp)
 
 func _wall(at: Vector3, size: Vector3) -> void:
 	_box(at,size,Color("#344663"))

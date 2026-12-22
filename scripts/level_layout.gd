@@ -1,6 +1,7 @@
 extends RefCounted
 ## Room-local geometry only. Track the enclosure, lights and combat in the arena.
 
+const ROOM_ART := preload("res://scripts/room_art.gd")
 const INK := Color("#232139")
 const STONE := Color("#433b59")
 const EDGE := Color("#655473")
@@ -88,6 +89,7 @@ static func build(parent: Node3D, room_index: int, spur_flank: float = 1.0, spur
 					Vector3(1.05, 0.80, 1.25), [ink, iron, copper, gold])
 			for offset in [-0.65, 0.65]:
 				_floor(layout, Vector2(2.0 * spur_flank + offset, -1.9), Vector2(0.16, 4.35), copper)
+	ROOM_ART.install(layout, room_index, spur_flank)
 	return layout
 
 

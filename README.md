@@ -28,6 +28,12 @@ A native third-person 3D action roguelite prototype, made with Godot and origina
 
 Footwork is faster, a dodge bursts off the line then settles, and movement comes back during strike recovery without letting you cancel into instant repeat attacks. Melee enemies plant, wind up, step into the swing and recover. Only contact gives the camera a small kick; a swing that misses makes a soft whoosh. Press **H** to turn camera impact motion off, or **M** to mute.
 
+## Combat and art playtest
+
+Repeated strikes now drain stamina faster than it recovers, while the first attack remains responsive. The Forge Warden uses a quicker sweep and a delayed overhead strike. Holding guard can get you through a hit, but it is not a way to absorb the whole fight. Time a sword parry or dodge, then retaliate during recovery. Early enemy wind-ups remain readable.
+
+The four rooms now have distinct landmarks: the copper furnace at Ember Threshold, teal receiver dishes at Twin Relays, an eclipse and banners in Crown Chamber, and a crane and ore at Iron Spur. Duelists, marksmen, Breakers and the Warden have distinct original silhouettes. The added scenery is decorative and does not change cover, hits or movement.
+
 ## Arena layouts
 
 **Ember Threshold** keeps sightlines open but puts a low plinth underfoot to split the approach. It blocks movement, not bolts. **Twin Relays** adds two waist-high screens on the flanks that can catch incoming or reflected bolts. Move around a relay for a fresh angle; the wardens can reposition rather than relying on a static arena. **Crown Chamber** is an open octagonal duel floor. The Forge Warden alternates a wide sweep and a delayed overhead strike, and can launch a reflectable bolt at range.

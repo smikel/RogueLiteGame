@@ -412,6 +412,7 @@ func _strike() -> void:
 		shove = 3.6
 		arc = 1.14
 	var contacted := false
+	var caught_by_brace := false
 	if _mode == "push":
 		var prop := _nearest_force_prop(PROP_PUSH_REACH)
 		if prop != null:
@@ -426,8 +427,14 @@ func _strike() -> void:
 		var dst := delta_pos.length()
 		var direction := delta_pos / dst if dst > 0.001 else facing
 		if dst <= reach and direction.dot(facing) >= cos(arc) and _clear_strike_path(entity):
-			entity.call("receive_strike",roundi(power * attack_multiplier),strain,direction,shove, _mode == "light")
-			contacted = true
+			var kind := StringName(_mode) if _mode in ["light", "heavy"] else &""
+			var braced: bool = entity.call("receive_strike", roundi(power * attack_multiplier), strain, direction, shove, kind)
+			caught_by_brace = caught_by_brace or braced
+			contacted = contacted or not braced
+	if caught_by_brace:
+		feedback.emit("WARDEN BRACED")
+		if not contacted:
+			impact.emit("BLOCKED", 0.35)
 	if contacted:
 		match _mode:
 			"heavy":
